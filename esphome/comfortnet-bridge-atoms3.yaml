@@ -402,6 +402,8 @@ select:
           else if (x == "Auto") ctd::set_system_mode(2);
           else if (x == "Heat") ctd::set_system_mode(3);
           else if (x == "Backup (read-only)") ESP_LOGW("diag", "backup operating mode is read-only");
+  # Fan mode: may or may not work. The CTK thermostat we tested refused it;
+  # other thermostats may accept it.
   - platform: template
     id: fan_mode_write
     name: "Thermostat: fan mode command"

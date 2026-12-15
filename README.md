@@ -1,4 +1,5 @@
 # ComfortNet Bridge
+![alt text](climate-thermostat.png)
 
 Local Home Assistant control and monitoring for Goodman / Amana / Daikin **ComfortNet**
 communicating HVAC equipment, using an ESP32 and an RS-485 module running ESPHome. ComfortNet
@@ -47,7 +48,71 @@ Planned next:
 - Writing the heat and cool setpoints and the system mode through the furnace, each checked against
   the thermostat's next status.
 
-Not supported: fan mode changes (the CTK thermostat refuses them) and equipment demands (by design).
+Not supported: equipment demands (by design).
+
+Untested: fan mode changes. The **Thermostat: fan mode command** select sends them, but the CTK
+thermostat we tested refused them. They may or may not work on your thermostat.
+
+## Home Assistant entities
+
+### Climate entity: what you can control
+
+One climate entity (`climate.<device name>`, in °F) controls the thermostat. Changes go through the
+furnace, and the entity updates only after the thermostat confirms them in its next status. Nothing is
+sent unless **Bus node: join network** and **Thermostat: allow setting writes** are both ON.
+
+| Control | Values | Notes |
+|---|---|---|
+| System mode | Off, Heat, Cool, Heat/Cool | Heat/Cool is the thermostat's Auto mode |
+| Heat setpoint | 55–90 °F, whole degrees | Low target in Heat/Cool mode, the only target in Heat mode |
+| Cool setpoint | 60–90 °F, whole degrees | High target in Heat/Cool mode, the only target in Cool mode |
+| Preset: Hold | | Permanent hold at the setpoint the thermostat is using now |
+| Preset: Schedule | | Cancels the hold and resumes the thermostat's schedule |
+
+The entity also shows (read-only) the room temperature, room humidity and current action (Heating,
+Cooling, Fan, Idle or Off).
+
+The climate entity does not control fan mode or equipment demands (see above). The same commands are
+also available as separate entities for automations: **Thermostat: heat / cool / permanent hold
+setpoint command** (numbers), **Thermostat: system mode command** (select) and **Thermostat: resume
+schedule** (button). There is also a **Thermostat: fan mode command** select (Auto / On), which may or
+may not work: the CTK thermostat we tested refused it.
+
+### Sensors
+
+**Thermostat**
+- Room temperature, Room humidity
+- Heat setpoint, Cool setpoint, Dehumidification setpoint
+- Thermostat hold, Thermostat call, Thermostat heat cool demand, Thermostat dehumidify demand
+- Thermostat clock, Thermostat date, Thermostat clock offset
+- Blower fan mode, Last thermostat command
+- Outdoor temperature
+
+**Indoor unit (furnace) operation**
+- Indoor heat demand, Indoor heat actual, Indoor cool actual (%)
+- Indoor humidify demand, Indoor dehumidify demand, Indoor dehumidify actual (%)
+- Blower actual (%), Indoor airflow (CFM), Indoor unit Status Menu CFM, Indoor unit Status Menu mode
+- Defrost active, Emergency heat active, Equipment fault active (binary sensors)
+- Indoor unit diagnostic faults, Fault history
+
+**Indoor unit (furnace) equipment facts**
+- Indoor unit type, model number, serial number, identification
+- Indoor unit menu model number, serial number, software version
+- Heat stages, Cool stages, Furnace BTU output, Blower max airflow (CFM)
+- Indoor unit config input rate (kBtu/h), config heat stages, config fan HP
+- Selected user menu (the menu chosen with the **User menu** controls)
+
+**Bus and bridge health** (diagnostic)
+- Bus node joined, Bus node status, Bus node address, Bus node last polled, Bus node polls answered,
+  Bus node reply time (avg)
+- Thermostat answering polls, Thermostat last heard, Thermostat status age, Thermostat reply time
+  (avg), Thermostat polls unanswered, Thermostat read requests answered / failed
+- Address 02 polls unanswered
+- Bus frames, Bus bad frames, Bus silence, Frames lost (queue)
+- Sniffer uptime, Sniffer Wi-Fi signal
+
+Heat pump sensors (heat actual, cool actual, dehumidify demand) are decoded but commented out in the
+YAML; uncomment them on a system with a communicating heat pump.
 
 ## Hardware
 
