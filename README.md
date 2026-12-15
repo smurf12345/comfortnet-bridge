@@ -51,6 +51,39 @@ checks to do first.
 
 ![Wiring](docs/wiring-rj11.svg)
 
+## Install
+
+Today the bridge is installed with the **ESPHome Device Builder** (the ESPHome add-on in Home
+Assistant, or the `esphome` command line). A one-click web installer is planned.
+
+1. **Wire it first, but leave the bus unplugged.** Follow [docs/HARDWARE.md](docs/HARDWARE.md) and
+   do the meter checks.
+2. **Add the secrets.** In the ESPHome Device Builder, open **Secrets** (top right) and add the keys
+   from [`secrets.example.yaml`](secrets.example.yaml): Wi-Fi, an API encryption key and an OTA password.
+3. **Create the device.** Click **+ New device**, give it any name, and pick **ESP32-S3** (or your
+   board's chip). Then click **Edit** on the new device, and replace everything in it with the contents
+   of [`diagnode/goodman-diagnode-atoms3.yaml`](diagnode/goodman-diagnode-atoms3.yaml).
+4. **Adjust for your hardware** near the top of the YAML:
+   - `device_name` / `friendly_name`: the name Home Assistant will show. `device_name` must match the
+     name you gave the device in step 3.
+   - `climatetalk_node:` `tx_pin` / `rx_pin`: your board's pins (AtomS3 + Atomic RS-485 Base: TX GPIO6,
+     RX GPIO5).
+   - `esp32:` `board` / `variant`: your board (for example `esp32dev` and `esp32` for a DevKit).
+5. **Install.** Click **Install**. The first time, choose **Plug into this computer** (USB). Later
+   updates can go over Wi-Fi.
+6. **Add it to Home Assistant.** It is discovered automatically: **Settings → Devices & services →
+   ESPHome → Configure**, and enter the API key from step 2.
+7. **Bring it up in stages.** After installing, the bridge only listens. Every switch that makes it
+   transmit starts **OFF**. Connect it to the bus, then follow the
+   [staged bring-up](docs/DIAGNODE.md#staged-bring-up): listen, join, read, and only then (optionally)
+   allow setting writes.
+
+The YAML pulls the firmware components straight from this repository (`github://smurf12345/comfortnet-bridge@main`),
+so you only need the one file.
+
+**Updating:** click **Install** again in the ESPHome Device Builder. It downloads the latest components
+from this repository and updates the device over Wi-Fi.
+
 ## Documentation
 
 | Document | What's in it |
