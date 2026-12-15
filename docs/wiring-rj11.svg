@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 700" width="1040" height="700" font-family="Helvetica, Arial, sans-serif">
+<title>ESP32 + RS-485 module to the furnace RJ11 diagnostic port</title>
+<rect width="1040" height="700" fill="#ffffff"/>
+
+<text x="30" y="34" font-size="18" font-weight="bold" fill="#2C2C2A">ESP32 + RS-485 module → furnace RJ11 diagnostic port</text>
+<text x="30" y="54" font-size="12" fill="#5F5E5A">Pinout and rules from the ClimateTalk 2.0 CT-485 Physical Specification (§4.3, §5.4, §9.1, Annex A)</text>
+
+<!-- Furnace control board -->
+<g font-size="12">
+<rect x="30" y="80" width="230" height="300" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.8"/>
+<text x="145" y="102" text-anchor="middle" font-size="14" font-weight="bold" fill="#2C2C2A">Furnace control board</text>
+<text x="145" y="119" text-anchor="middle" fill="#5F5E5A">RJ11 diagnostic port</text>
+<g font-size="11" fill="#5F5E5A" text-anchor="middle">
+<text x="80" y="130">6</text><text x="106" y="130">5</text><text x="132" y="130">4</text><text x="158" y="130">3</text><text x="184" y="130">2</text><text x="210" y="130">1</text>
+</g>
+<rect x="62" y="134" width="166" height="66" fill="#ffffff" stroke="#5F5E5A" stroke-width="0.8"/>
+<g fill="#8A7F1E"><rect x="102" y="136" width="8" height="30"/><rect x="128" y="136" width="8" height="30"/><rect x="154" y="136" width="8" height="30"/><rect x="180" y="136" width="8" height="30"/></g>
+<g font-weight="bold" text-anchor="middle"><text x="106" y="182" fill="#993C1D">R</text><text x="132" y="182" fill="#2C2C2A">1</text><text x="158" y="182" fill="#2C2C2A">2</text><text x="184" y="182" fill="#2C2C2A">C</text></g>
+<rect x="115" y="190" width="60" height="20" fill="#ffffff" stroke="#5F5E5A" stroke-width="0.8"/>
+<text x="145" y="228" text-anchor="middle" font-size="11" fill="#5F5E5A">Plug, front view (spec Fig. 9). Looking</text>
+<text x="145" y="242" text-anchor="middle" font-size="11" fill="#5F5E5A">into the board's jack, the order is mirrored.</text>
+<g font-weight="bold" fill="#993C1D"><text x="46" y="276">5</text><text x="66" y="276">R</text><text x="88" y="276">24 V AC: DO NOT CONNECT</text></g>
+<g fill="#2C2C2A">
+<text x="46" y="304" font-weight="bold">4</text><text x="66" y="304" font-weight="bold">1</text><text x="88" y="304">data A+</text>
+<text x="46" y="332" font-weight="bold">3</text><text x="66" y="332" font-weight="bold">2</text><text x="88" y="332">data B−</text>
+<text x="46" y="360" font-weight="bold">2</text><text x="66" y="360" font-weight="bold">C</text><text x="88" y="360">common (ground)</text>
+</g>
+<g font-size="10" fill="#5F5E5A"><text x="44" y="258">pos</text><text x="63" y="258">pin</text></g>
+</g>
+
+<!-- Bus wires: furnace -> module -->
+<g stroke-width="2" fill="none">
+<line x1="260" y1="300" x2="375" y2="300" stroke="#1D9E75"/><line x1="515" y1="300" x2="620" y2="300" stroke="#1D9E75"/>
+<line x1="260" y1="328" x2="375" y2="328" stroke="#534AB7"/><line x1="515" y1="328" x2="620" y2="328" stroke="#534AB7"/>
+<line x1="260" y1="356" x2="620" y2="356" stroke="#2C2C2A"/>
+</g>
+<g fill="#2C2C2A"><circle cx="260" cy="300" r="3.5"/><circle cx="260" cy="328" r="3.5"/><circle cx="260" cy="356" r="3.5"/><circle cx="620" cy="300" r="3.5"/><circle cx="620" cy="328" r="3.5"/><circle cx="620" cy="356" r="3.5"/></g>
+<text x="295" y="288" text-anchor="middle" font-size="11" fill="#5F5E5A">≤ 6 ft</text>
+
+<!-- Protection -->
+<g font-size="11">
+<rect x="330" y="258" width="230" height="78" rx="6" fill="none" stroke="#993C1D" stroke-width="0.8" stroke-dasharray="4 3"/>
+<text x="445" y="276" text-anchor="middle" font-weight="bold" fill="#712B13">Protection, if the module lacks it</text>
+<rect x="375" y="291" width="140" height="18" rx="3" fill="#FAECE7" stroke="#993C1D" stroke-width="0.8"/>
+<text x="445" y="304" text-anchor="middle" fill="#712B13">4.7 Ω + 140 mA PTC</text>
+<rect x="375" y="319" width="140" height="18" rx="3" fill="#FAECE7" stroke="#993C1D" stroke-width="0.8"/>
+<text x="445" y="332" text-anchor="middle" fill="#712B13">4.7 Ω + 140 mA PTC</text>
+<text x="445" y="378" text-anchor="middle" fill="#712B13">plus a 7 V TVS diode from A to C and from B to C</text>
+</g>
+
+<!-- RS-485 module -->
+<g font-size="12">
+<rect x="620" y="230" width="190" height="210" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.8"/>
+<text x="715" y="252" text-anchor="middle" font-size="14" font-weight="bold" fill="#085041">RS-485 module</text>
+<text x="715" y="268" text-anchor="middle" font-size="11" fill="#0F6E56">3.3 V, auto-direction or DE/RE</text>
+<g fill="#085041"><text x="630" y="304">A+</text><text x="630" y="332">B−</text><text x="630" y="360">GND (bus side)</text></g>
+<g fill="#085041" text-anchor="end"><text x="800" y="294">VCC</text><text x="800" y="316">GND</text><text x="800" y="338">DI / RXD</text><text x="800" y="360">RO / TXD</text><text x="800" y="382" fill="#5F5E5A">DE/RE (opt.)</text></g>
+<text x="715" y="410" text-anchor="middle" font-size="11" font-weight="bold" fill="#993C1D">120 Ω termination: OFF</text>
+<text x="715" y="426" text-anchor="middle" font-size="11" fill="#085041">bias: none, or ≥ 4.7 kΩ</text>
+</g>
+
+<!-- Logic wires: module <-> ESP32 -->
+<g stroke-width="2" fill="none">
+<line x1="810" y1="290" x2="880" y2="290" stroke="#D85A30"/>
+<line x1="810" y1="312" x2="880" y2="312" stroke="#2C2C2A"/>
+<line x1="880" y1="334" x2="820" y2="334" stroke="#185FA5"/>
+<line x1="810" y1="356" x2="870" y2="356" stroke="#185FA5"/>
+<line x1="880" y1="378" x2="820" y2="378" stroke="#185FA5" stroke-dasharray="5 4"/>
+</g>
+
+<g fill="#185FA5"><path d="M810,334 l11,-5 v10 z"/><path d="M880,356 l-11,-5 v10 z"/><path d="M810,378 l11,-5 v10 z"/></g>
+<text x="845" y="326" text-anchor="middle" font-size="9" fill="#5F5E5A">to bus</text>
+<text x="845" y="348" text-anchor="middle" font-size="9" fill="#5F5E5A">from bus</text>
+
+<!-- ESP32 -->
+<g font-size="12">
+<rect x="880" y="230" width="130" height="210" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.8"/>
+<text x="945" y="252" text-anchor="middle" font-size="14" font-weight="bold" fill="#2C2C2A">ESP32</text>
+<text x="945" y="268" text-anchor="middle" font-size="11" fill="#5F5E5A">any board</text>
+<g fill="#2C2C2A"><text x="890" y="294">3V3</text><text x="890" y="316">GND</text><text x="890" y="338">TX pin</text><text x="890" y="360">RX pin</text><text x="890" y="382" fill="#5F5E5A">DE pin (opt.)</text></g>
+<text x="945" y="410" text-anchor="middle" font-size="11" fill="#2C2C2A">USB 5 V power</text>
+<text x="945" y="426" text-anchor="middle" font-size="11" fill="#5F5E5A">(wall charger)</text>
+</g>
+
+<!-- Rules -->
+<g font-size="12">
+<rect x="30" y="470" width="490" height="215" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.8"/>
+<text x="46" y="494" font-size="14" font-weight="bold" fill="#2C2C2A">Rules for a device tapped onto the bus</text>
+<g fill="#2C2C2A">
+<text x="46" y="520">• No termination resistor: the furnace and outdoor unit terminate the bus.</text>
+<text x="46" y="544">• Bias resistors: none, or 4.7 kΩ or more (the furnace biases the bus).</text>
+<text x="46" y="568">• Keep the cable to the port 6 ft (1.8 m) or shorter.</text>
+<text x="46" y="592">• Data ground is C: tie the module's bus-side GND to C.</text>
+<text x="46" y="616" fill="#993C1D" font-weight="bold">• Never connect R (24 V AC) to the ESP32 or the module.</text>
+<text x="46" y="640">• 5 V module? Divide RO/TXD down to 3.3 V (10 kΩ / 20 kΩ).</text>
+<text x="46" y="664">• Non-isolated module: ESP32 GND is then tied to C, so use a wall charger.</text>
+</g>
+</g>
+
+<!-- Meter checks -->
+<g font-size="12">
+<rect x="540" y="470" width="470" height="215" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.8"/>
+<text x="556" y="494" font-size="14" font-weight="bold" fill="#085041">Check with a meter before plugging in</text>
+<g fill="#085041">
+<text x="556" y="520">• R to C: about 24 V AC. This finds R and shows the orientation.</text>
+<text x="556" y="544">• 1 to 2: more than 0.2 V DC with the system idle.</text>
+<text x="556" y="568">• C to chassis: less than 1 V AC.</text>
+<text x="556" y="592">• Mark the conductors on your cable: phone cords can</text>
+<text x="568" y="608">swap or drop pairs, so check end to end.</text>
+<text x="556" y="632">• The pins can also be wired in parallel at the thermostat</text>
+<text x="568" y="648">terminals 1, 2 and C instead of the RJ11 port.</text>
+</g>
+</g>
+</svg>

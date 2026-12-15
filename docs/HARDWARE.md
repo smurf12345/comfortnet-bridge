@@ -1,88 +1,99 @@
 # Hardware and wiring
 
+ClimateTalk Bridge needs any ESP32 board and an RS-485 transceiver module, connected to the
+equipment's ClimateTalk (CT-485) bus. Bus timing is handled on the ESP32 itself, so the board
+only needs Wi-Fi and one free UART.
+
 ## Parts
 
-| Part | Notes |
-|---|---|
-| **M5Stack Dial v1.1** (K130-V11, ESP32-S3) | Round 1.28" touch screen, knob, button. Power input: green 2-pin terminal, **6–36 V DC** |
-| **M5Stack ENV III** (SHT30 + QMP6988) | Room temperature/humidity on **Port A** (red Grove) |
-| **Waveshare TTL TO RS485 (B)** | Galvanically isolated, automatic direction (no DE/RE pin), 3.3–5 V supply, 120R switch |
-| **LM2596HV AC/DC buck module** | AC input through an on-board bridge rectifier (AC or DC, any polarity), adjustable output. Set to **12 V** |
-| Inline fuse holder (5×20 mm) + **0.5–1 A fuse** | On R, before the converter |
-| 10 kΩ + 20 kΩ resistors | Divider on the module's TXD (see below) |
-| Grove (HY2.0-4P) to Dupont cable | Port B → RS-485 module |
-| Low-voltage wall box / plate | A 3-gang plastic box fits everything. Keep it **low voltage only** |
+| Option | Board | RS-485 module | Notes |
+|---|---|---|---|
+| **Tested** | M5Stack AtomS3 | M5Stack Atomic RS-485 Base | Plugs together. Auto-direction, not isolated. RX = GPIO5, TX = GPIO6 |
+| Isolated | ESP32 DevKit (any) | Waveshare TTL TO RS485 (B) | Galvanically isolated, auto-direction, 120 Ω switch |
+| Generic | ESP32 DevKit (any) | MAX3485 / SN65HVD3082 breakout | Needs a DE/RE pin (set "DE pin" in the device settings) |
 
-For bench testing and sniffing: an ESP32 DevKit, a second RS-485 module, and a USB RS-485 adapter (for example DSD TECH SH-U11).
+You also need an RJ11 (6P4C) cable, or three wires to the thermostat terminals. Power the ESP32 from a
+USB wall charger.
 
 ## Wiring
 
-![Wiring diagram](wiring.svg)
+![ESP32 + RS-485 module to the furnace RJ11 diagnostic port](wiring-rj11.svg)
 
-### Thermostat terminals (from the air handler)
+### Where to connect
 
-| Terminal | Goes to |
-|---|---|
-| **R** (24 VAC) | Fuse → converter AC input |
-| **C** (24 VAC common) | Converter AC input (either screw) |
-| **1** (data A) | RS-485 module **A+** |
-| **2** (data B) | RS-485 module **B−** |
+ClimateTalk equipment can have a **4-pin RJ11 diagnostic port** on the indoor control board (furnace
+or air handler). It carries the whole bus, so it is the easiest place to connect. The CT-485 Physical
+Specification (§5.4, Fig. 9) gives the plug's pins, front view, positions 6 to 1, left to right:
 
-### Power
+| Plug position | Pin | Signal | Connect to |
+|---|---|---|---|
+| 6 | — | empty | — |
+| 5 | **R** | 24 V AC | **Nothing. Never connect R.** |
+| 4 | **1** | data A+ | module **A+** |
+| 3 | **2** | data B− | module **B−** |
+| 2 | **C** | 24 V AC common | module's bus-side **GND** |
+| 1 | — | empty | — |
 
-- Converter output **Vo+ → Dial green "+"**, **Vo− → Dial green "−"**.
-- **Set the output to 12 V with a meter before connecting the Dial.**
-  - An unadjusted board can output close to its input voltage (about 30 V+ from rectified 24 VAC).
-  - You can set it on the bench with any DC adapter of **15 V or more**, such as a laptop charger. The converter can only step down, and the rectifier drops about 1.5 V.
-  - Lock the adjuster with a dab of nail polish.
-- **Never connect the converter's DC− (or any Dial ground) to C.** Because of the bridge rectifier, DC ground is not C. The isolated RS-485 module keeps the bus separate.
-- The total draw is well under 2 W, far below a typical 40 VA transformer's capacity. The heat pump flags a low-24 V fault below 18 VAC.
+Looking into the jack on the board, the order is mirrored, and consumer phone cords can swap or
+drop pairs. **Always confirm with a meter** before connecting the module (see below).
 
-### Port B → RS-485 module
+You can also connect in parallel at the **thermostat terminals 1, 2 and C** (at the thermostat or at the
+indoor unit's thermostat terminal strip) instead of the RJ11 port.
 
-| Dial Port B (Grove) | Wire colour (typical) | Module |
+### Rules for a device tapped onto the bus
+
+The specification (§4.3, §9.1, Annex A) allows a local device on the bus only if it:
+
+- has **no termination resistor**. The indoor and outdoor units already terminate the bus, so turn the
+  module's 120 Ω switch or jumper **off**.
+- has **no bias resistors, or bias of 4.7 kΩ or more**. The indoor unit biases the bus.
+- is connected with a cable of **6 ft (1.8 m) or shorter**.
+- uses **C as the data ground**.
+
+The spec also requires every CT-485 device to protect its transceiver against R being shorted to a data
+line: a 4.7 Ω resistor and a 140 mA PTC fuse in series on A and on B, and a 7 V TVS diode from each line to
+C. Hobby modules often have only part of this. If yours has none, add it, or at least never work on
+the wiring with the equipment powered.
+
+### Check with a meter before plugging in
+
+With the equipment powered and the module **not** connected:
+
+| Measure | Expect | Tells you |
 |---|---|---|
-| 5 V | red | VCC |
-| GND | black | GND |
-| **GPIO2 (TX)** | white | **RXD** |
-| **GPIO1 (RX)** | yellow | **TXD, through the divider** |
+| R to C | about 24 V AC | which conductor is R, and so the orientation |
+| 1 to 2 | more than 0.2 V DC, system idle | the data pair is live and biased |
+| C to chassis | less than 1 V AC | C is grounded as the spec expects |
 
-**Divider (required):** with the module powered from 5 V, its TXD output idles at about **4.8 V**, and the ESP32-S3 pins are **3.3 V only**.
+Mark the conductors on your cable once you have found them.
 
-```
-module TXD ──[10 kΩ]──┬── GPIO1 (RX)
-                      │
-                   [20 kΩ]
-                      │
-                     GND
-```
+### ESP32 to the module
 
-This gives about 3.2 V. Measure TXD to GND with the module powered before connecting it.
-
-Wire colours vary between cables. Confirm with a meter: with the Dial running and nothing connected, GPIO2 (TX) idles at about 3.3 V.
-
-**120R switch:** **OFF** on a real system (the equipment terminates the bus). **ON** only on a two-device bench.
-
-### Port A → ENV III
-
-Plug the ENV III into Port A with a Grove cable. No configuration is needed.
-
-## Mounting and sensor placement
-
-- **Keep the ENV III away from heat:** at the opposite end of the box from the converter, pressed against vent holes in the plate, and not directly behind the Dial.
-- **Seal the back of the box** (duct-seal putty around the cable entry). Otherwise air from inside the wall (cold in winter, humid in summer) skews the readings.
-- Wi-Fi works well through a plastic box. A metal box will weaken it.
-- **Calibrate after 24 hours** in the final position. Compare against another sensor and set **Room sensor calibration** (°F) and **Humidity calibration** (%).
-  - On the original build, the bare ENV III read about 3 °F high and 14 % RH high.
-
-## Sniffer wiring (ESP32 DevKit, receive-only)
-
-| Module | ESP32 DevKit |
+| Module | ESP32 |
 |---|---|
-| VCC | 5V (VIN), or 3V3 |
+| VCC | 3V3 (or 5 V, see the divider note) |
 | GND | GND |
-| TXD | GPIO16 (RX2), through the 10k/20k divider if VCC is 5 V |
-| RXD | **3V3** (held high so the module can never transmit) |
-| A+ / B− | Thermostat terminals 1 / 2, in parallel with the thermostat |
+| DI / RXD | **TX pin** |
+| RO / TXD | **RX pin** |
+| DE/RE (only on modules without auto-direction) | **DE pin** |
 
-Power the ESP32 from USB only, with nothing on R or C. 120R OFF.
+The pins are set during setup and can be changed later from the device settings in Home Assistant.
+
+**5 V modules:** a module powered from 5 V drives RO/TXD to about 5 V, and ESP32 pins are **3.3 V only**.
+Power it from 3V3, or divide RO/TXD down:
+
+```
+module RO/TXD ──[10 kΩ]──┬── ESP32 RX pin
+                         │
+                      [20 kΩ]
+                         │
+                        GND
+```
+
+### Power and grounding
+
+- Power the ESP32 from USB. **Never wire R (24 V AC) to the ESP32 or to the module**, including the
+  M5Stack base's power terminal, which is a DC input.
+- On a **non-isolated** module (such as the Atomic RS-485 Base), the ESP32's GND is tied to C. Use a wall
+  charger, not a laptop, while it is connected to the equipment.
+- On an **isolated** module, connect C to the bus-side GND terminal, and the logic-side GND to the ESP32.
