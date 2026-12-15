@@ -1,5 +1,5 @@
 # ComfortNet Bridge
-![alt text](climate-thermostat.png)
+<img src="climate-thermostat.png" alt="ComfortNet Bridge thermostat card in Home Assistant" width="40%">
 
 Local Home Assistant control and monitoring for Goodman / Amana / Daikin **ComfortNet**
 communicating HVAC equipment, using an ESP32 and an RS-485 module running ESPHome. ComfortNet
