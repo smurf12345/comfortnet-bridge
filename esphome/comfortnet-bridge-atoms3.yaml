@@ -7,7 +7,8 @@
 # status plus its display-scale configuration: room temperature and humidity,
 # setpoints, system mode, hold state and the thermostat clock.
 # Thermostat setting commands (heat/cool setpoint, system mode, fan) are
-# available behind a separate, default-OFF write switch.
+# gated by a separate write switch (ON by default; nothing is sent until the
+# node has joined).
 #
 # UNLIKE THE SNIFFER, THIS FIRMWARE CAN TRANSMIT - but only when you turn it on:
 #   * "Bus node: join network" OFF (the default)  -> completely silent; it
@@ -18,8 +19,9 @@
 #     after joining, then thermostat status + indoor Status Menu per interval.
 #   * "Thermostat: allow setting writes" ON -> allows only the documented
 #     thermostat settings (CmdRef 01/02/05/06/07/08), routed through the furnace and
-#     checked against the thermostat's next status. Keep this OFF unless you are
-#     deliberately testing a setting change. Equipment-demand commands are not available.
+#     checked against the thermostat's next status. ON by default so the climate
+#     entity can change the thermostat; it has no effect until "join network" is
+#     ON. Turn it OFF for read-only. Equipment-demand commands are not available.
 #
 # READ docs/DIAGNODE.md BEFORE TURNING THE SWITCHES ON - it has the staged
 # bring-up, what to look for in the log, and how to back out.
@@ -257,9 +259,9 @@ switch:
     icon: mdi:thermostat
     optimistic: true
     entity_category: config
-    # Remembered across restarts, so the climate entity stays usable after an
-    # update or power cut. Starts OFF on a new device.
-    restore_mode: RESTORE_DEFAULT_OFF
+    # ON on a new device, then remembered across restarts. Nothing is sent
+    # until "Bus node: join network" is ON as well.
+    restore_mode: RESTORE_DEFAULT_ON
   # ON (and "Log level" = Debug): log every frame, polls and ACKs too.
   # OFF: log only data frames and decoded commands whose content changed
   # since the last one; repeats are skipped. All timing statistics are still

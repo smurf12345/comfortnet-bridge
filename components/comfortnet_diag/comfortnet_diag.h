@@ -24,8 +24,8 @@
 // Replies are decoded by comfortnet_monitor.h. Status temperature is retained
 // raw; the scale flag is reported but not used to guess its numeric conversion.
 //
-// Optional thermostat settings are available only behind a separate, default-OFF
-// switch and a strict allow-list. The diagnostic node cannot send
+// Optional thermostat settings are available only behind a separate gate (off until
+// set_controls_enabled(), driven by the YAML write switch) and a strict allow-list. The diagnostic node cannot send
 // equipment demands or arbitrary control payloads. Settings are routed like reads:
 //   FF<-addr  hdr 02 01 00  msg 03  payload 01 00 <F>  (heat setpoint; 02 cool, 05 mode,
 //                                                       06 permanent hold, 07 fan,

@@ -79,13 +79,14 @@ Assistant, or the `esphome` command line). A one-click web installer is planned.
    updates can go over Wi-Fi.
 6. **Add it to Home Assistant.** It is discovered automatically: **Settings → Devices & services →
    ESPHome → Configure**, and enter the API key from step 2.
-7. **Bring it up in stages.** After installing, the bridge only listens. Every switch that makes it
-   transmit starts **OFF**. Connect it to the bus, then follow the
+7. **Bring it up in stages.** After installing, the bridge only listens: **Bus node: join network**
+   starts **OFF**, and nothing is transmitted until you turn it on. Connect it to the bus, then follow the
    [staged bring-up](docs/DIAGNODE.md#staged-bring-up): listen, join, read, and only then (optionally)
    allow setting writes.
 8. **Use the thermostat card.** With **Bus node: join network** and **Bus node: poll thermostat status**
-   ON, the climate entity shows the thermostat's state. To change it from Home Assistant, also turn on
-   **Thermostat: allow setting writes** (under the device's Configuration entities).
+   ON, the climate entity shows the thermostat's state and can change it. **Thermostat: allow setting
+   writes** (under the device's Configuration entities) is ON by default; turn it OFF to make the bridge
+   read-only.
 
 The YAML pulls the firmware components straight from this repository (`github://smurf12345/comfortnet-bridge@main`),
 so you only need the one file.

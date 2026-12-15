@@ -2,7 +2,7 @@
 
 `esphome/comfortnet-bridge-atoms3.yaml` is the sniffer plus an optional **bus node**. The node joins the
 ComfortNet network *next to* your real thermostat as a **Diagnostic Device** (ClimateTalk node type `1E`)
-and asks the thermostat for its status on a timer. A separate, default-OFF write gate exposes a small
+and asks the thermostat for its status on a timer. A separate write gate (ON by default) exposes a small
 set of thermostat setting commands. The node does not replace the real thermostat:
 
 - room temperature and humidity, heat/cool setpoints, system mode and hold state as the thermostat
@@ -153,9 +153,9 @@ Each setting is checked:
 
 More built-in manners:
 
-- **Silent by default.** "Join network", polling, and setting writes are OFF after the first flash.
-  The setting-write switch is forced OFF after every reboot. With "join network" OFF the firmware is
-  the sniffer.
+- **Silent by default.** "Join network" and polling are OFF after the first flash. The setting-write
+  switch is ON by default and remembered across restarts, but nothing is sent until "join network" is
+  ON. With "join network" OFF the firmware is the sniffer.
 - **Never the thermostat's address.** If the coordinator offers address `01`, the node refuses it.
 - **Never a thermostat.** The node type is fixed at compile time to `1E` (or `1D`, gateway); anything
   else fails to build. It only answers a discovery meant for any node (filter `00`) or for its own type,
@@ -291,7 +291,7 @@ the node is joined, and a normal status poll is being answered. Turn on **Thermo
 writes**, then change exactly one setting. Start with a no-op: set the heat setpoint to the value the
 thermostat already reports. That proves the routing (coordinator ACK, relayed `83`, "confirmed by its
 status") without changing anything. Then try a one-degree change. Check the physical thermostat display
-before testing another command. The write switch is forced OFF on reboot; turn it OFF immediately if the
+before testing another command. The write switch is remembered across reboots; turn it OFF immediately if the
 log shows a mismatch, or the thermostat does not show the expected setting.
 
 Suggested order, with the result to look for in the log after each step:
@@ -333,7 +333,7 @@ was switched OFF stays OFF.
 | switch **Bus node: join network** | OFF = silent. ON = join and answer polls |
 | switch **Bus node: poll thermostat status** | ON = prime once, then read thermostat status + furnace Status Menu every interval |
 | climate **(device name)** | the thermostat as a climate entity: mode, setpoints, room temperature/humidity, action, Schedule/Hold presets. Changes need the write switch ON and change the entity only once the thermostat confirms them |
-| switch **Thermostat: allow setting writes** | OFF on a new device, then remembered across restarts; gates all thermostat settings, including the climate entity |
+| switch **Thermostat: allow setting writes** | ON on a new device, then remembered across restarts; gates all thermostat settings, including the climate entity |
 | number **Bus node: poll interval** | seconds between the fast reads (15 to 600) |
 | numbers/selects **Thermostat: … command** | heat/cool setpoints, permanent hold setpoint (shows the working setpoint), system/fan modes |
 | button **Thermostat: resume schedule** | cancel a hold (`08 00 00`); needs the write switch ON |
