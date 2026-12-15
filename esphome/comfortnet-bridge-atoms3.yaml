@@ -1,4 +1,5 @@
-# Goodman/Amana ComfortNet - Monitor + DIAGNOSTIC BUS NODE, M5Stack AtomS3
+# ComfortNet Bridge - M5Stack AtomS3 + Atomic RS-485 Base
+# Goodman/Amana/Daikin ComfortNet monitor + diagnostic bus node
 #
 # Everything the receive-only sniffer does (same sensors, same names), plus an
 # optional bus node that joins the network NEXT TO your real thermostat as a
@@ -23,19 +24,19 @@
 # READ docs/DIAGNODE.md BEFORE TURNING THE SWITCHES ON - it has the staged
 # bring-up, what to look for in the log, and how to back out.
 #
-# Wiring (AtomS3 + M5Stack Atomic RS-485 base), unchanged from the sniffer:
-#   Base A / B -> thermostat terminals 1 / 2, in parallel with the thermostat.
-#   AtomS3 on USB power only - nothing to R or C.
+# Wiring (AtomS3 + M5Stack Atomic RS-485 base): see docs/HARDWARE.md.
+#   Base A / B / GND -> bus 1 / 2 / C (RJ11 diagnostic port or thermostat terminals).
+#   Never connect R (24 V AC). AtomS3 on USB power from a wall charger.
 #   RX = GPIO5 (transceiver RO -> ESP32), TX = GPIO6 (ESP32 -> transceiver DI).
 #
-# Same device name as the sniffer on purpose: flashing this over the air onto
-# the AtomS3 that runs sniffer/goodman-sniffer-atoms3.yaml upgrades it in place
-# and Home Assistant keeps all existing entities. Flashing the sniffer yaml
-# again takes you back. For a second device, change the two names below.
+# Device name: the name Home Assistant shows, and it must match the name of the
+# device in the ESPHome Device Builder. If you are updating a device that already
+# runs an earlier version of this firmware (for example the old "goodman-sniffer"),
+# keep its existing names here so Home Assistant keeps its entities and history.
 
 substitutions:
-  device_name: goodman-sniffer
-  friendly_name: Goodman ComfortNet Monitor
+  device_name: comfortnet-bridge
+  friendly_name: ComfortNet Bridge
 
 esphome:
   name: ${device_name}

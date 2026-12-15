@@ -1,6 +1,6 @@
 # Diagnostic bus node: reading and opt-in setting changes without replacing the thermostat
 
-`diagnode/goodman-diagnode-atoms3.yaml` is the sniffer plus an optional **bus node**. The node joins the
+`esphome/comfortnet-bridge-atoms3.yaml` is the sniffer plus an optional **bus node**. The node joins the
 ComfortNet network *next to* your real thermostat as a **Diagnostic Device** (ClimateTalk node type `1E`)
 and asks the thermostat for its status on a timer. A separate, default-OFF write gate exposes a small
 set of thermostat setting commands. The node does not replace the real thermostat:
@@ -171,9 +171,11 @@ More built-in manners:
 
 ## Flashing
 
-The yaml uses the same device name as `sniffer/goodman-sniffer-atoms3.yaml`, so installing it over the
-air on the same AtomS3 is an in-place upgrade: wiring, secrets and all existing Home Assistant entities
-stay. Installing the sniffer yaml again takes you back to a firmware that cannot transmit at all.
+The yaml's default device name is `comfortnet-bridge`. To install it over the air on an AtomS3 that
+already runs the receive-only sniffer or an earlier version of this firmware (device name
+`goodman-sniffer`), set `device_name` and `friendly_name` to that device's existing names first. It is
+then an in-place upgrade: wiring, secrets and all existing Home Assistant entities stay. Installing the
+sniffer yaml again takes you back to a firmware that cannot transmit at all.
 
 After flashing, the log shows once:
 
@@ -318,7 +320,8 @@ In order of preference:
 3. If the thermostat still shows a communication problem afterwards: **power-cycle the furnace**
    (service switch off, 30 s, on). It rebuilds its node list from scratch and finds only the
    thermostat.
-4. To make it impossible again, flash `sniffer/goodman-sniffer-atoms3.yaml`.
+4. To make it impossible again, flash the receive-only sniffer (`sniffer/goodman-sniffer-atoms3.yaml` in
+   [comfortnet-esp32-thermostat](https://github.com/smurf12345/comfortnet-esp32-thermostat)). It cannot transmit at all.
 
 The switch states are remembered across restarts of the ESP32 (ESPHome stores them about a minute
 after a change), so a node that was joined rejoins after a reboot or an OTA update, and a node that

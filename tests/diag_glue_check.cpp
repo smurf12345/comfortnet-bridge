@@ -1,5 +1,5 @@
 // Compile-only check of the ESP32 glue in comfortnet_diag.h: every ctd:: call
-// used by diagnode/goodman-diagnode-atoms3.yaml.
+// used by esphome/comfortnet-bridge-atoms3.yaml.
 bool g_show_frames = false;
 #include "esphome_log.h"
 #include <cmath>

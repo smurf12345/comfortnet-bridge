@@ -26,7 +26,7 @@ thermostat and gives Home Assistant a standard climate entity.
 This project was split out of
 [comfortnet-esp32-thermostat](https://github.com/smurf12345/comfortnet-esp32-thermostat), where it was
 the "diagnostic bus node". It currently ships as an ESPHome YAML
-([`diagnode/goodman-diagnode-atoms3.yaml`](diagnode/goodman-diagnode-atoms3.yaml)) with many separate
+([`esphome/comfortnet-bridge-atoms3.yaml`](esphome/comfortnet-bridge-atoms3.yaml)) with many separate
 entities. Planned next:
 
 - a native Home Assistant **climate entity**, so the standard thermostat card works out of the box;
@@ -60,12 +60,12 @@ Assistant, or the `esphome` command line). A one-click web installer is planned.
    do the meter checks.
 2. **Add the secrets.** In the ESPHome Device Builder, open **Secrets** (top right) and add the keys
    from [`secrets.example.yaml`](secrets.example.yaml): Wi-Fi, an API encryption key and an OTA password.
-3. **Create the device.** Click **+ New device**, give it any name, and pick **ESP32-S3** (or your
+3. **Create the device.** Click **+ New device**, name it `comfortnet-bridge`, and pick **ESP32-S3** (or your
    board's chip). Then click **Edit** on the new device, and replace everything in it with the contents
-   of [`diagnode/goodman-diagnode-atoms3.yaml`](diagnode/goodman-diagnode-atoms3.yaml).
+   of [`esphome/comfortnet-bridge-atoms3.yaml`](esphome/comfortnet-bridge-atoms3.yaml).
 4. **Adjust for your hardware** near the top of the YAML:
-   - `device_name` / `friendly_name`: the name Home Assistant will show. `device_name` must match the
-     name you gave the device in step 3.
+   - `device_name` / `friendly_name`: the name Home Assistant will show (default `comfortnet-bridge` /
+     "ComfortNet Bridge"). `device_name` must match the name you gave the device in step 3.
    - `comfortnet_diag:` `tx_pin` / `rx_pin`: your board's pins (AtomS3 + Atomic RS-485 Base: TX GPIO6,
      RX GPIO5).
    - `esp32:` `board` / `variant`: your board (for example `esp32dev` and `esp32` for a DevKit).
@@ -83,6 +83,10 @@ so you only need the one file.
 
 **Updating:** click **Install** again in the ESPHome Device Builder. It downloads the latest components
 from this repository and updates the device over Wi-Fi.
+
+**Coming from comfortnet-esp32-thermostat's diag node?** Keep your device's existing `device_name` and
+`friendly_name` (for example `goodman-sniffer`), so Home Assistant keeps its entities and history. The
+only other change is the `external_components` source: `github://smurf12345/comfortnet-bridge@main`.
 
 ## Documentation
 
