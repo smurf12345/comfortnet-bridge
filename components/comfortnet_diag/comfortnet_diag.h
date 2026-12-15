@@ -21,7 +21,7 @@
 //   FF<-addr  hdr 02 01 00  msg 01  (get config of node type 01 = thermostat)
 //   FF<-addr  hdr 02 02 00  msg 41  (get user-menu level of node type 02 = furnace)
 // Every packet waits for 100 ms of bus quiet (CT-485 Physical §10.5).
-// Replies are decoded by climatetalk_monitor.h. Status temperature is retained
+// Replies are decoded by comfortnet_monitor.h. Status temperature is retained
 // raw; the scale flag is reported but not used to guess its numeric conversion.
 //
 // Optional thermostat settings are available only behind a separate, default-OFF
@@ -36,7 +36,7 @@
 //   enabled           OFF = completely silent (identical to the sniffer)
 //   requests_enabled  OFF = joins and answers polls, but asks nothing
 //   controls_enabled   OFF = rejects thermostat setting changes
-#include "../climatetalk/climatetalk_monitor.h"
+#include "../comfortnet/comfortnet_monitor.h"
 
 #include <atomic>
 #include <cstdarg>
@@ -1031,7 +1031,7 @@ class Node {
 
 // ====================================================================== ESP32 glue
 #ifndef CN_NATIVE_TEST
-// Bus pins: set by the climatetalk_node: yaml block (tx_pin / rx_pin).
+// Bus pins: set by the comfortnet_diag: yaml block (tx_pin / rx_pin).
 #ifndef CTD_TX_GPIO
 #define CTD_TX_GPIO 17
 #endif

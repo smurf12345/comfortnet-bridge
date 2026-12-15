@@ -66,7 +66,7 @@ Assistant, or the `esphome` command line). A one-click web installer is planned.
 4. **Adjust for your hardware** near the top of the YAML:
    - `device_name` / `friendly_name`: the name Home Assistant will show. `device_name` must match the
      name you gave the device in step 3.
-   - `climatetalk_node:` `tx_pin` / `rx_pin`: your board's pins (AtomS3 + Atomic RS-485 Base: TX GPIO6,
+   - `comfortnet_diag:` `tx_pin` / `rx_pin`: your board's pins (AtomS3 + Atomic RS-485 Base: TX GPIO6,
      RX GPIO5).
    - `esp32:` `board` / `variant`: your board (for example `esp32dev` and `esp32` for a DevKit).
 5. **Install.** Click **Install**. The first time, choose **Plug into this computer** (USB). Later

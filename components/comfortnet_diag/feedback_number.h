@@ -5,7 +5,7 @@
 #include "esphome/core/component.h"
 
 namespace esphome {
-namespace climatetalk_node {
+namespace comfortnet_diag {
 
 class FeedbackNumber : public number::Number, public Component {
  public:
@@ -22,5 +22,5 @@ class FeedbackNumber : public number::Number, public Component {
   Trigger<float> *set_trigger_{new Trigger<float>()};
 };
 
-}  // namespace climatetalk_node
+}  // namespace comfortnet_diag
 }  // namespace esphome

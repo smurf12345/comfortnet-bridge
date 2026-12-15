@@ -4,12 +4,12 @@ Usage in yaml:
 
     external_components:
       - source: github://smurf12345/comfortnet-bridge@main
-        components: [climatetalk]
+        components: [comfortnet]
         refresh: 1d
 
-    climatetalk:
+    comfortnet:
 
-This only pulls climatetalk_monitor.h into the build; everything else
+This only pulls comfortnet_monitor.h into the build; everything else
 (UART start, sensors, logging) is wired up from yaml lambdas via the
 cn:: helpers. The RX pin is set with a build flag, e.g.
     platformio_options:
@@ -26,4 +26,4 @@ CONFIG_SCHEMA = cv.Schema({})
 
 
 async def to_code(config):
-    cg.add_global(cg.RawStatement('#include "esphome/components/climatetalk/climatetalk_monitor.h"'))
+    cg.add_global(cg.RawStatement('#include "esphome/components/comfortnet/comfortnet_monitor.h"'))

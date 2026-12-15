@@ -51,12 +51,12 @@ esphome:
 
 external_components:
   - source: github://smurf12345/comfortnet-bridge@main
-    components: [climatetalk, climatetalk_node]
+    components: [comfortnet, comfortnet_diag]
     refresh: 1s
 
-# Pulls climatetalk_node.h and climatetalk_monitor.h into the build and sets the
-# bus pins. Do NOT add "climatetalk:" + cn::start() as well - the node owns the UART.
-climatetalk_node:
+# Pulls comfortnet_diag.h and comfortnet_monitor.h into the build and sets the
+# bus pins. Do NOT add "comfortnet:" + cn::start() as well - the node owns the UART.
+comfortnet_diag:
   tx_pin: GPIO6
   rx_pin: GPIO5
 
@@ -208,7 +208,7 @@ interval:
             }
           }
   # No poller here: what is read, and how often, is set by PRIME_REQUESTS,
-  # FAST_REQUESTS and SLOW_REQUESTS in components/climatetalk_node/climatetalk_node.h.
+  # FAST_REQUESTS and SLOW_REQUESTS in components/comfortnet_diag/comfortnet_diag.h.
 
 switch:
   # OFF = silent, exactly like the sniffer. ON = join the bus as a Diagnostic
@@ -287,7 +287,7 @@ number:
     initial_value: 60
     optimistic: true
     restore_value: true
-  - platform: climatetalk_node
+  - platform: comfortnet_diag
     id: heat_setpoint_write
     name: "Thermostat: heat setpoint command"
     icon: mdi:fire
@@ -300,7 +300,7 @@ number:
     optimistic: true
     set_action:
       - lambda: ctd::set_heat_setpoint_f(x);
-  - platform: climatetalk_node
+  - platform: comfortnet_diag
     id: cool_setpoint_write
     name: "Thermostat: cool setpoint command"
     icon: mdi:snowflake
@@ -315,7 +315,7 @@ number:
   # CmdRef 06: sets the setpoint of the mode the thermostat is in (heat or cool) and
   # holds it there, so the schedule no longer changes it. Refused while the system is
   # off or before the first thermostat status. "Thermostat: resume schedule" releases it.
-  - platform: climatetalk_node
+  - platform: comfortnet_diag
     id: permanent_hold_write
     name: "Thermostat: permanent hold setpoint command"
     icon: mdi:thermometer-lock

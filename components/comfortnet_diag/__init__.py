@@ -8,14 +8,14 @@ Usage in yaml:
 
     external_components:
       - source: github://smurf12345/comfortnet-bridge@main
-        components: [climatetalk, climatetalk_node]
+        components: [comfortnet, comfortnet_diag]
         refresh: 1d
 
-    climatetalk_node:
+    comfortnet_diag:
       tx_pin: GPIO6
       rx_pin: GPIO5
 
-This pulls climatetalk_node.h (and climatetalk_monitor.h) into the build. Its
+This pulls comfortnet_diag.h (and comfortnet_monitor.h) into the build. Its
 number platform provides feedback-backed setpoint controls; other controls are
 wired from yaml lambdas via the ctd:: helpers. Use ctd::start() INSTEAD of
 cn::start() - the node owns the UART.
@@ -26,7 +26,7 @@ import esphome.config_validation as cv
 from esphome import pins
 
 CODEOWNERS = ["@smurf12345"]
-AUTO_LOAD = ["climatetalk"]
+AUTO_LOAD = ["comfortnet"]
 
 CONF_TX_PIN = "tx_pin"
 CONF_RX_PIN = "rx_pin"
@@ -46,6 +46,6 @@ async def to_code(config):
     cg.add_build_flag(f"-DCTD_TX_GPIO={config[CONF_TX_PIN]}")
     cg.add_build_flag(f"-DCTD_RX_GPIO={config[CONF_RX_PIN]}")
     cg.add_build_flag(f"-DCTD_NODE_TYPE={config[CONF_NODE_TYPE]}")
-    cg.add_global(cg.RawStatement('#include "esphome/components/climatetalk_node/climatetalk_node.h"'))
+    cg.add_global(cg.RawStatement('#include "esphome/components/comfortnet_diag/comfortnet_diag.h"'))
     # ctd::menu_select(): template Selects whose options come from user-menu replies.
-    cg.add_global(cg.RawStatement('#include "esphome/components/climatetalk_node/menu_select.h"'))
+    cg.add_global(cg.RawStatement('#include "esphome/components/comfortnet_diag/menu_select.h"'))

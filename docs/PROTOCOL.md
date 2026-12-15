@@ -75,7 +75,7 @@ network-layer frames carry node type `A5`, "network coordinator"):
 - Requests are routed by node type: send method `02`, parameter 1 = target node type. The thermostat
   asks the furnace for status with `FF:01:02:02:02:00:01:02:20:00:03:28`.
 
-`components/climatetalk_node` uses this to join as node type `1E` (Diagnostic Device; `1D` is Gateway)
+`components/comfortnet_diag` uses this to join as node type `1E` (Diagnostic Device; `1D` is Gateway)
 asks the thermostat for status: `FF:<addr>:02:02:01:00:1E:02:20:00:cs:cs`, and reads its configuration
 with message type `01` on the same route. The thermostat's status reply (`82`, node type `01`) carries
 fields per CmdRef Table 160, after the 2-byte reply header: humidification setpoint at MDI offset 4
@@ -332,7 +332,7 @@ payload decoding caveats.
   (protocol framing, message types, MDI layouts — the most complete public spec collection)
 - ClimateTalk Python implementation: https://github.com/kdschlosser/ClimateTalk
   (per-device MDI decoders under `climatetalk/mdi/`; the gas furnace status layout in
-  `components/climatetalk/climatetalk_monitor.h` follows `mdi/furnace.py` and was confirmed
+  `components/comfortnet/comfortnet_monitor.h` follows `mdi/furnace.py` and was confirmed
   against live captures from this bus)
 - Net485 Arduino implementation: https://github.com/kpishere/Net485
 - esphome-econet (similar ESPHome bus-monitor architecture): https://github.com/esphome-econet

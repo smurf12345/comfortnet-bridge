@@ -82,7 +82,7 @@ Selecting an option in Home Assistant does not send a menu write.
 
 **Menu-driven select options.** Each editable menu item arrives as its label, every choice, and an
 `E8` marker before the configured one. The node takes the Select's options from that list
-(`ctd::menu_select()` in `components/climatetalk_node/menu_select.h`); the `options:` in the yaml are
+(`ctd::menu_select()` in `components/comfortnet_diag/menu_select.h`); the `options:` in the yaml are
 only the fallback used before any reply. Home Assistant reads a Select's options only when it
 connects, and ESPHome cannot push a changed list to a connected client, so a list that differs from
 what Home Assistant last saw is applied on the node at once and saved to flash, and reaches Home
@@ -111,7 +111,7 @@ The exposed settings are:
 | button **Thermostat: resume schedule** | `08` | `00` only (hold off); a hold and a resume still waiting to be sent cancel each other, the later one wins |
 | Fan mode | `07` | Auto `07 00 00`; On `07 00 01 32` (with the 25 % demand the thermostat itself uses) |
 
-The limits are `HEAT_MIN_F`/`HEAT_MAX_F` and `COOL_MIN_F`/`COOL_MAX_F` in `climatetalk_node.h` (keep the
+The limits are `HEAT_MIN_F`/`HEAT_MAX_F` and `COOL_MIN_F`/`COOL_MAX_F` in `comfortnet_diag.h` (keep the
 YAML number limits in step). The thermostat does **not** apply its installer limits to network commands:
 the malformed write of 2026-12-10 set 40 °F although the installer minimum is 55 °F. So the node's
 limits must never be looser than the installer settings.
@@ -220,7 +220,7 @@ What else can happen here:
 - `no Set Address after discovery reply`, eight times, then `not answering discovery for 10 min`:
   this furnace does not hand out an address to a diagnostic device. Nothing was changed on the bus.
   Turn the switch OFF and open an issue with the log; node type `1D` (`node_type: 0x1D` under
-  `climatetalk_node:`) is the next thing to try.
+  `comfortnet_diag:`) is the next thing to try.
 - `join attempt reset: coordinator offered the thermostat's address 01; refused`: same, turn it OFF
   and report it.
 - `message XX (.. bytes) from coordinator: ACKed, no reply known`: the furnace asked the node something
@@ -252,7 +252,7 @@ its own config or status, so without these reads the sniffer never sees them. An
 furnace read is skipped, like a menu: it does not count towards the request pause. There is no blower
 RPM entity: the ECM motor is not a bus node here, and no furnace message carries RPM. Identification, set-up and Non-CT AC values only change when someone edits them, so
 they are read at priming only (press their **Fetch** button to refresh). The lists are
-`PRIME_REQUESTS`, `FAST_REQUESTS` and `SLOW_REQUESTS` in `components/climatetalk_node/climatetalk_node.h`.
+`PRIME_REQUESTS`, `FAST_REQUESTS` and `SLOW_REQUESTS` in `components/comfortnet_diag/comfortnet_diag.h`.
 Example log:
 
 ```
