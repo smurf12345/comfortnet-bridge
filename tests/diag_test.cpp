@@ -1,8 +1,8 @@
-// Host test for the diagnostic bus node (components/comfortnet_diag): plays the
+// Host test for the diagnostic bus node (components/climatetalk_node): plays the
 // coordinator against ctd::Node with frames taken from a live Amana furnace bus
 // and checks the join, poll, request and safety behaviour. No ESP32 needed.
 bool g_show_frames = false;
-#include "../components/comfortnet_diag/comfortnet_diag.h"
+#include "../components/climatetalk_node/climatetalk_node.h"
 
 #include <cstdlib>
 #include <vector>

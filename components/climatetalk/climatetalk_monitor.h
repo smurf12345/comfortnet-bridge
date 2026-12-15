@@ -331,7 +331,7 @@ class Monitor {
   std::string stat_mode = "idle";
   std::string wall = "--:--:--";
   bool log_all = true;
-  // Set by the diagnostic bus node (components/comfortnet_diag) while it is
+  // Set by the diagnostic bus node (components/climatetalk_node) while it is
   // joined: its own address, the node type its last request asked about and
   // that request's message type (0 = not given: any reply type matches).
   // All stay 0 in the receive-only sniffer.

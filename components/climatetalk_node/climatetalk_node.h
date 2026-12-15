@@ -6,7 +6,7 @@
 // Home Assistant gets the display-scale setting, raw display-temperature value,
 // humidity and setpoints. The real thermostat keeps running the equipment.
 //
-// Adapted from thermostat/comfortnet_node.h (the thermostat node), keeping its
+// Adapted from thermostat/comfortnet_node.h in comfortnet-esp32-thermostat (the thermostat node), keeping its
 // network layer, which matches what the thermostat does in our captures:
 //   * answers the coordinator's Node Discovery (after a random slot delay),
 //     the Set Address message, Get Node ID (0x7B), Node List (0x14),
@@ -21,7 +21,7 @@
 //   FF<-addr  hdr 02 01 00  msg 01  (get config of node type 01 = thermostat)
 //   FF<-addr  hdr 02 02 00  msg 41  (get user-menu level of node type 02 = furnace)
 // Every packet waits for 100 ms of bus quiet (CT-485 Physical §10.5).
-// Replies are decoded by comfortnet_monitor.h. Status temperature is retained
+// Replies are decoded by climatetalk_monitor.h. Status temperature is retained
 // raw; the scale flag is reported but not used to guess its numeric conversion.
 //
 // Optional thermostat settings are available only behind a separate, default-OFF
@@ -36,7 +36,7 @@
 //   enabled           OFF = completely silent (identical to the sniffer)
 //   requests_enabled  OFF = joins and answers polls, but asks nothing
 //   controls_enabled   OFF = rejects thermostat setting changes
-#include "../comfortnet/comfortnet_monitor.h"
+#include "../climatetalk/climatetalk_monitor.h"
 
 #include <atomic>
 #include <cstdarg>
@@ -1031,7 +1031,7 @@ class Node {
 
 // ====================================================================== ESP32 glue
 #ifndef CN_NATIVE_TEST
-// Bus pins: set by the comfortnet_diag: yaml block (tx_pin / rx_pin).
+// Bus pins: set by the climatetalk_node: yaml block (tx_pin / rx_pin).
 #ifndef CTD_TX_GPIO
 #define CTD_TX_GPIO 17
 #endif

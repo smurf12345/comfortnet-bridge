@@ -1,10 +1,10 @@
-// Compile-only check of the ESP32 glue in comfortnet_diag.h: every ctd:: call
+// Compile-only check of the ESP32 glue in climatetalk_node.h: every ctd:: call
 // used by diagnode/goodman-diagnode-atoms3.yaml.
 bool g_show_frames = false;
 #include "esphome_log.h"
 #include <cmath>
 #include <string>
-#include "../components/comfortnet_diag/comfortnet_diag.h"
+#include "../components/climatetalk_node/climatetalk_node.h"
 
 void yaml() {
   ctd::start(std::string("auto"));

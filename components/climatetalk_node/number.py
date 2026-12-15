@@ -11,8 +11,8 @@ from esphome.const import (
     CONF_STEP,
 )
 
-comfortnet_diag_ns = cg.esphome_ns.namespace("comfortnet_diag")
-FeedbackNumber = comfortnet_diag_ns.class_(
+climatetalk_node_ns = cg.esphome_ns.namespace("climatetalk_node")
+FeedbackNumber = climatetalk_node_ns.class_(
     "FeedbackNumber", number.Number, cg.Component
 )
 
@@ -53,6 +53,6 @@ async def to_code(config):
     )
     cg.add_global(
         cg.RawStatement(
-            '#include "esphome/components/comfortnet_diag/feedback_number.h"'
+            '#include "esphome/components/climatetalk_node/feedback_number.h"'
         )
     )
