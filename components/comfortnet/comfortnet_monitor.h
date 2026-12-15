@@ -473,7 +473,7 @@ class Monitor {
     if (src != 0xFF && src != 0x00 && f.d[6]) header_types_[src] = f.d[6];
     from_ = route(src, dst);
 
-    // ---- raw frame line (compatible with tools/trace_summary.py & replay_audit.py:
+    // ---- raw frame line (same format as the original project's trace tools:
     // the sender goes in front, "<<< hex" stays last on the line)
     const bool is_poll = cls == 0xA0 && mt == 0x00 && src == 0xFF && dst != 0x00;
     // log_all OFF: data frames only, and only when the payload differs from the

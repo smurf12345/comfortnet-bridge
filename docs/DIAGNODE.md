@@ -5,9 +5,8 @@ ComfortNet network *next to* your real thermostat as a **Diagnostic Device** (Cl
 and asks the thermostat for its status on a timer. A separate, default-OFF write gate exposes a small
 set of thermostat setting commands. The node does not replace the real thermostat:
 
-- room humidity and heat/cool setpoints as the thermostat reports them;
-- raw room-temperature status bytes (the scale is not confirmed, so the numeric sensor stays
-  unavailable until calibrated against the thermostat display).
+- room temperature and humidity, heat/cool setpoints, system mode and hold state as the thermostat
+  reports them.
 
 Your thermostat keeps running the equipment. Polling is read-only; setting writes require their own
 explicit switch and are restricted to narrowly allow-listed commands.
@@ -265,9 +264,9 @@ Example log:
 [cn] THERMOSTAT STATUS raw p[8..15]=44:40:04:44:49:02:13:2D display MDI[7..8]=40:04 time MDI[12..13]=13:2D
 ```
 
-The humidity and setpoint **(via stat)** sensors fill in. The selected display scale and raw display
-word are exposed separately; room temperature remains unavailable until its encoding is confirmed
-against the thermostat display. In this example `p[14..15]` (`13:2D`) is 19:45, not temperature.
+The **Room temperature**, **Room humidity** and setpoint sensors fill in. Room temperature is the
+display temperature word (MDI bytes 7-8, sent low byte first) in sixteenths of a degree F: `30:04` is
+`0x0430` = 67.0 °F, matching the thermostat's screen. In this example `p[14..15]` (`13:2D`) is 19:45, not temperature.
 Values expire after two poll intervals and clear immediately when polling is switched off.
 **Thermostat read requests answered** counts every answered read (thermostat and furnace menus),
 while **Thermostat status age** tracks only thermostat status replies.
@@ -303,7 +302,7 @@ Suggested order, with the result to look for in the log after each step:
 | 2 | Heat or cool setpoint ±1 °F | confirmed; the thermostat display changes |
 | 3 | System mode, one option at a time | confirmed; `op=` in the status line (Auto shows as 2 or 4) |
 | 4 | Fan mode On, then Auto | confirmed; the thermostat sends `FAN mode=manual 25.0%`, then `0.0%`; status shows `fan-manual=on`, then `auto` (`fan-setting` stays 0 on the CTK) |
-| 5 | System in Heat or Cool. Permanent hold = current working setpoint | confirmed; **Thermostat hold (via stat)** = `permanent`, `hold=permanent` in the log |
+| 5 | System in Heat or Cool. Permanent hold = current working setpoint | confirmed; **Thermostat hold** = `permanent`, `hold=permanent` in the log |
 | 6 | **Thermostat: resume schedule** | confirmed; hold = `none`, and the setpoint follows the schedule again |
 
 Do not use the write switch for equipment demands.
@@ -337,7 +336,7 @@ was switched OFF stays OFF.
 | number **Bus node: poll interval** | seconds between the fast reads (15 to 600) |
 | numbers/selects **Thermostat: … command** | heat/cool setpoints, permanent hold setpoint (shows the working setpoint), system/fan modes |
 | button **Thermostat: resume schedule** | cancel a hold (`08 00 00`); needs the write switch ON |
-| text **Thermostat hold (via stat)** | `permanent` / `temporary` / `startup` / `programmable` / `none`, from status byte 15 |
+| text **Thermostat hold** | `permanent` / `temporary` / `startup` / `programmable` / `none`, from status byte 15 |
 | button **Bus node: rejoin network** | drop the address and join again (also ends a join pause) |
 | button **Bus node: log summary** | one log line with all node counters |
 | button **Fetch all user menus** | fetch wildcard titles and then each numbered Main Menu/Sub Menu |
@@ -356,7 +355,7 @@ was switched OFF stays OFF.
 | binary sensor **Bus node joined** | has an address and is being polled |
 | sensors **Bus node address / last polled / polls answered / reply time (avg)** | health of our own node |
 | sensors **Thermostat read requests answered / failed**, **Thermostat status age** | health of the polling |
-| sensor **Thermostat display temperature (raw)** and text sensor **Thermostat display scale** | raw MDI word and selected Fahrenheit/Celsius setting; not a calibrated room-temperature value |
+| sensors **Room temperature / Room humidity**, **Heat / Cool / Dehumidification setpoint**, text sensors **Thermostat clock / date** | from the thermostat's status reply; unknown after two missed poll intervals |
 | text sensors **Indoor unit model number / serial number** | separate values from the indoor unit's identification response (`0x8E`) |
 
 ## Testing without a furnace

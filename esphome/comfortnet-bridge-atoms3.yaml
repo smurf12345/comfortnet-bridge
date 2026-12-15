@@ -4,8 +4,8 @@
 # Everything the receive-only sniffer does (same sensors, same names), plus an
 # optional bus node that joins the network NEXT TO your real thermostat as a
 # "Diagnostic Device" (ClimateTalk node type 0x1E) and asks the thermostat for
-# status plus its display-scale configuration. Humidity and setpoints decode;
-# room-temperature bytes are logged raw until their encoding is confirmed.
+# status plus its display-scale configuration: room temperature and humidity,
+# setpoints, system mode, hold state and the thermostat clock.
 # Thermostat setting commands (heat/cool setpoint, system mode, fan) are
 # available behind a separate, default-OFF write switch.
 #
@@ -716,7 +716,7 @@ sensor:
     name: "Thermostat status age"
     unit_of_measurement: s
     accuracy_decimals: 0
-    # Overdue after two poll intervals (when the "via stat" values go unknown).
+    # Overdue after two poll intervals (when the thermostat-status values go unknown).
     # Reads 0 while traffic is normal and the real age once it is overdue, so
     # Home Assistant only gets an update when something is wrong.
     filters:
@@ -983,11 +983,11 @@ sensor:
   # Via-thermostat values: filled by this node's status requests
   # ("Bus node: poll thermostat status" ON).
   - platform: template
-    name: "Room temperature (via stat)"
+    name: "Room temperature"
     unit_of_measurement: "°F"
     device_class: temperature
     state_class: measurement
-    accuracy_decimals: 0
+    accuracy_decimals: 1   # the thermostat reports sixteenths of a degree
     filters: *only_changed_numeric
     update_interval: 30s
     lambda: |-
@@ -1008,7 +1008,7 @@ sensor:
   #     if (std::isnan(v)) return {};
   #     return v;
   - platform: template
-    name: "Room humidity (via stat)"
+    name: "Room humidity"
     unit_of_measurement: "%"
     device_class: humidity
     state_class: measurement
@@ -1022,7 +1022,7 @@ sensor:
       if (std::isnan(v)) return {};
       return v;
   - platform: template
-    name: "Heat setpoint (via stat)"
+    name: "Heat setpoint"
     unit_of_measurement: "°F"
     device_class: temperature
     accuracy_decimals: 0
@@ -1035,7 +1035,7 @@ sensor:
       if (std::isnan(v)) return {};
       return v;
   - platform: template
-    name: "Cool setpoint (via stat)"
+    name: "Cool setpoint"
     unit_of_measurement: "°F"
     device_class: temperature
     accuracy_decimals: 0
@@ -1049,7 +1049,7 @@ sensor:
       return v;
   # Status MDI byte 5 (CmdRef Table 160); 0 = not enabled. Read-only.
   - platform: template
-    name: "Dehumidification setpoint (via stat)"
+    name: "Dehumidification setpoint"
     icon: mdi:water-minus
     unit_of_measurement: "%"
     accuracy_decimals: 0
@@ -1275,7 +1275,7 @@ text_sensor:
   # 25-27), e.g. "Mon 20:12:00" / "2026-12-14". The date reads
   # "not set (raw ...)" when the thermostat leaves those bytes empty.
   - platform: template
-    name: "Thermostat clock (via stat)"
+    name: "Thermostat clock"
     icon: mdi:clock-outline
     filters: *only_changed_text
     update_interval: 30s
@@ -1288,7 +1288,7 @@ text_sensor:
       if (s.empty()) return {};
       return s;
   - platform: template
-    name: "Thermostat date (via stat)"
+    name: "Thermostat date"
     icon: mdi:calendar
     filters: *only_changed_text
     update_interval: 60s
@@ -1302,7 +1302,7 @@ text_sensor:
       return s;
   # Status MDI byte 15: permanent / temporary / startup / programmable / none.
   - platform: template
-    name: "Thermostat hold (via stat)"
+    name: "Thermostat hold"
     icon: mdi:lock-clock
     filters: *only_changed_text
     update_interval: 30s
