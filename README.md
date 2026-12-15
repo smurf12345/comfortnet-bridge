@@ -25,11 +25,17 @@ thermostat and gives Home Assistant a standard climate entity.
 
 This project was split out of
 [comfortnet-esp32-thermostat](https://github.com/smurf12345/comfortnet-esp32-thermostat), where it was
-the "diagnostic bus node". It currently ships as an ESPHome YAML
-([`esphome/comfortnet-bridge-atoms3.yaml`](esphome/comfortnet-bridge-atoms3.yaml)) with many separate
-entities. Planned next:
+the "diagnostic bus node". It ships as an ESPHome YAML
+([`esphome/comfortnet-bridge-atoms3.yaml`](esphome/comfortnet-bridge-atoms3.yaml)) and needs
+**ESPHome 2026.11 or later**.
 
-- a native Home Assistant **climate entity**, so the standard thermostat card works out of the box;
+The thermostat appears in Home Assistant as a **climate entity** (for example
+`climate.comfortnet_bridge`), so the standard thermostat card works out of the box: room temperature
+and humidity, mode (Off / Heat / Cool / Heat-Cool), heat and cool setpoints, what the system is doing,
+and Schedule / Hold presets. The climate entity is new and has not been tested on hardware yet.
+
+Planned next:
+
 - a **web installer** with prebuilt firmware per board, and GPIO pins set from the device settings;
 - **firmware updates** through Home Assistant's standard Update entity.
 
@@ -77,6 +83,9 @@ Assistant, or the `esphome` command line). A one-click web installer is planned.
    transmit starts **OFF**. Connect it to the bus, then follow the
    [staged bring-up](docs/DIAGNODE.md#staged-bring-up): listen, join, read, and only then (optionally)
    allow setting writes.
+8. **Use the thermostat card.** With **Bus node: join network** and **Bus node: poll thermostat status**
+   ON, the climate entity shows the thermostat's state. To change it from Home Assistant, also turn on
+   **Thermostat: allow setting writes** (under the device's Configuration entities).
 
 The YAML pulls the firmware components straight from this repository (`github://smurf12345/comfortnet-bridge@main`),
 so you only need the one file.

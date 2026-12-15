@@ -41,7 +41,9 @@ substitutions:
 esphome:
   name: ${device_name}
   friendly_name: ${friendly_name}
-  comment: ClimateTalk monitor + opt-in diagnostic bus node (AtomS3 + RS-485 base)
+  comment: ComfortNet monitor + diagnostic bus node + thermostat climate entity
+  # The climate entity uses the climate API introduced in ESPHome 2026.11.
+  min_version: 2026.11.0
   on_boot:
     - priority: 600
       then:
@@ -60,6 +62,17 @@ external_components:
 comfortnet_diag:
   tx_pin: GPIO6
   rx_pin: GPIO5
+
+# The thermostat as a Home Assistant climate entity (thermostat card, more-info dialog).
+# No name: it takes the device's name, e.g. climate.comfortnet_bridge.
+# Shows what the thermostat reports: mode, setpoints and room temperature/humidity
+# need "Bus node: poll thermostat status" ON. Changes from Home Assistant need
+# "Thermostat: allow setting writes" ON, and the entity changes only once the
+# thermostat confirms them (usually within 15 s).
+climate:
+  - platform: comfortnet_diag
+    id: thermostat_climate
+    name: None
 
 esp32:
   board: m5stack-atoms3
@@ -236,14 +249,17 @@ switch:
     icon: mdi:thermometer-check
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
-  # ALWAYS_OFF prevents an interrupted test or reboot from silently restoring
-  # the ability to send thermostat setting changes.
+  # Gates every thermostat setting change (climate entity and the command
+  # entities). OFF = the bridge can only read.
   - platform: template
     id: control_writes
     name: "Thermostat: allow setting writes"
     icon: mdi:thermostat
     optimistic: true
-    restore_mode: ALWAYS_OFF
+    entity_category: config
+    # Remembered across restarts, so the climate entity stays usable after an
+    # update or power cut. Starts OFF on a new device.
+    restore_mode: RESTORE_DEFAULT_OFF
   # ON (and "Log level" = Debug): log every frame, polls and ACKs too.
   # OFF: log only data frames and decoded commands whose content changed
   # since the last one; repeats are skipped. All timing statistics are still

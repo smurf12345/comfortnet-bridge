@@ -332,7 +332,8 @@ was switched OFF stays OFF.
 |---|---|
 | switch **Bus node: join network** | OFF = silent. ON = join and answer polls |
 | switch **Bus node: poll thermostat status** | ON = prime once, then read thermostat status + furnace Status Menu every interval |
-| switch **Thermostat: allow setting writes** | default OFF (including after reboot); gates all thermostat settings |
+| climate **(device name)** | the thermostat as a climate entity: mode, setpoints, room temperature/humidity, action, Schedule/Hold presets. Changes need the write switch ON and change the entity only once the thermostat confirms them |
+| switch **Thermostat: allow setting writes** | OFF on a new device, then remembered across restarts; gates all thermostat settings, including the climate entity |
 | number **Bus node: poll interval** | seconds between the fast reads (15 to 600) |
 | numbers/selects **Thermostat: … command** | heat/cool setpoints, permanent hold setpoint (shows the working setpoint), system/fan modes |
 | button **Thermostat: resume schedule** | cancel a hold (`08 00 00`); needs the write switch ON |

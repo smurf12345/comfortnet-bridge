@@ -7,5 +7,7 @@ mkdir -p build
 CXX="${CXX:-g++} -std=c++17 -O1 -Wall -UNDEBUG -Istubs -include esphome_log.h"
 $CXX -o build/diag_test diag_test.cpp -lpthread   # bus node + monitor decoders
 ./build/diag_test
+$CXX -o build/climate_map_test climate_map_test.cpp      # thermostat <-> climate entity mapping
+./build/climate_map_test
 $CXX -c -o build/diag_glue_check.o diag_glue_check.cpp   # compile-only check of the YAML glue code
 echo "All tests passed."
