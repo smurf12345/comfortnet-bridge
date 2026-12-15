@@ -7,7 +7,7 @@ send ACKs, join/maintenance replies and empty "get" requests, nothing else.
 Usage in yaml:
 
     external_components:
-      - source: github://smurf12345/climatetalk-bridge@main
+      - source: github://smurf12345/comfortnet-bridge@main
         components: [climatetalk, climatetalk_node]
         refresh: 1d
 

@@ -3,7 +3,7 @@
 Usage in yaml:
 
     external_components:
-      - source: github://smurf12345/climatetalk-bridge@main
+      - source: github://smurf12345/comfortnet-bridge@main
         components: [climatetalk]
         refresh: 1d
 

@@ -1,6 +1,6 @@
 # Hardware and wiring
 
-ClimateTalk Bridge needs any ESP32 board and an RS-485 transceiver module, connected to the
+ComfortNet Bridge needs any ESP32 board and an RS-485 transceiver module, connected to the
 equipment's ClimateTalk (CT-485) bus. Bus timing is handled on the ESP32 itself, so the board
 only needs Wi-Fi and one free UART.
 

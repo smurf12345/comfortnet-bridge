@@ -1,14 +1,18 @@
-# ClimateTalk Bridge
+# ComfortNet Bridge
 
-Local Home Assistant control and monitoring for **ClimateTalk (CT-485)** communicating HVAC
-equipment, such as Goodman / Amana / Daikin **ComfortNet** systems, using an ESP32 and an RS-485
-module running ESPHome.
+Local Home Assistant control and monitoring for Goodman / Amana / Daikin **ComfortNet**
+communicating HVAC equipment, using an ESP32 and an RS-485 module running ESPHome. ComfortNet
+uses the ClimateTalk (CT-485) protocol. Other ClimateTalk-based brands have not been tested.
 
 The bridge joins the equipment's bus **next to your existing thermostat** as a ClimateTalk
 diagnostic device. It reads the thermostat and equipment status, and it can send the thermostat the
 same settings changes the spec allows any diagnostic device or gateway to send: setpoints, system
 mode, hold and resume schedule. Your thermostat stays in charge of the equipment. The bridge never
 sends equipment demands.
+
+Related project: [esphome-comfortnet](https://github.com/esphome-comfortnet/esphome-comfortnet), an
+ESPHome ComfortNet gateway. This project is separate. Its focus is a bus node that sits next to the
+thermostat and gives Home Assistant a standard climate entity.
 
 > ## ⚠️ Read this first
 > - **Unofficial and experimental.** Not affiliated with, endorsed by or supported by Goodman, Amana,

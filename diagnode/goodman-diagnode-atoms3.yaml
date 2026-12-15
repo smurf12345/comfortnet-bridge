@@ -50,7 +50,7 @@ esphome:
         - lambda: ctd::start("auto");
 
 external_components:
-  - source: github://smurf12345/climatetalk-bridge@main
+  - source: github://smurf12345/comfortnet-bridge@main
     components: [climatetalk, climatetalk_node]
     refresh: 1s
 
