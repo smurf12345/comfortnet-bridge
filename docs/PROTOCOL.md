@@ -166,7 +166,14 @@ bits 1–3 are temporary, startup and programmable hold.
 describes Hold Override as returning "the setpoint to the temperature per the thermostat schedule".
 Only `00` is allowed, because `06` already sets a hold. The node confirms it when neither the permanent
 nor the temporary hold bit (byte 15 bits 0–1) is set. `3D` (Hold Release, for holds after a power failure) is not sent. `5E` (humidification) is not a CmdRef command
-code and is not sent. The `5A` configuration command is not sent either.
+code and is not sent.
+
+**Humidity setpoints are read-only.** CmdRef documents no command for changing the humidification
+or de-humidification setpoint: its setpoint commands (`01`, `02`, `06`) are temperature only, `62`/`63`
+are equipment demands, and `5A` only enables or disables the function. A capture taken while the humidify
+setpoint was changed from 50 % to 40 % at the CTK02 (2026-12-15) showed no frame from the thermostat; the
+new value appeared only in its next status reply (MDI byte 4 `32` → `28`). So the bridge reports both
+setpoints and never writes them, until a way to write them is found. The `5A` configuration command is not sent either.
 
 ### Equipment demands
 

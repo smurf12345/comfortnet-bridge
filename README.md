@@ -82,7 +82,7 @@ may not work: the CTK thermostat we tested refused it.
 
 **Thermostat**
 - Room temperature, Room humidity
-- Heat setpoint, Cool setpoint, Dehumidification setpoint
+- Heat setpoint, Cool setpoint, Humidification setpoint, Dehumidification setpoint
 - Thermostat hold, Thermostat call, Thermostat heat cool demand, Thermostat dehumidify demand
 - Thermostat clock, Thermostat date, Thermostat clock offset
 - Blower fan mode, Last thermostat command

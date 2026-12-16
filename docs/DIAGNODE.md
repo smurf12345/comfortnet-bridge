@@ -356,7 +356,7 @@ was switched OFF stays OFF.
 | binary sensor **Bus node joined** | has an address and is being polled |
 | sensors **Bus node address / last polled / polls answered / reply time (avg)** | health of our own node |
 | sensors **Thermostat read requests answered / failed**, **Thermostat status age** | health of the polling |
-| sensors **Room temperature / Room humidity**, **Heat / Cool / Dehumidification setpoint**, text sensors **Thermostat clock / date** | from the thermostat's status reply; unknown after two missed poll intervals |
+| sensors **Room temperature / Room humidity**, **Heat / Cool / Humidification / Dehumidification setpoint**, text sensors **Thermostat clock / date** | from the thermostat's status reply; unknown after two missed poll intervals. The humidity setpoints are read-only: no documented command changes them (see PROTOCOL.md) |
 | text sensors **Indoor unit model number / serial number** | separate values from the indoor unit's identification response (`0x8E`) |
 
 ## Testing without a furnace
