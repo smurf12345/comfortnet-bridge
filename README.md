@@ -236,11 +236,6 @@ only other change is the `external_components` source: `github://smurf12345/comf
 
 If you try it on other equipment, please open an issue with your models and a log.
 
-## Tests
-
-Host-side C++ tests for the bus-node logic: `sh tests/run_tests.sh` (needs a C++17 compiler; set
-`CXX` to use something other than `g++`).
-
 ## Credits
 
 Built on [comfortnet-esp32-thermostat](https://github.com/Fuzzy-Stingray/comfortnet-esp32-thermostat)

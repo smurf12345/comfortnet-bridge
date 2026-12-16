@@ -360,10 +360,4 @@ was switched OFF stays OFF.
 | sensors **Bus node address / last polled / polls answered / reply time (avg)** | health of our own node |
 | sensors **Thermostat read requests answered / failed**, **Thermostat status age** | health of the polling |
 | sensors **Room temperature / Room humidity**, **Heat / Cool / Humidification / Dehumidification setpoint**, text sensors **Thermostat clock / date** | from the thermostat's status reply; unknown after two missed poll intervals. The humidity setpoints are read-only: no documented command changes them (see PROTOCOL.md) |
-| text sensors **Indoor unit model number / serial number** | separate values from the indoor unit's identification response (`0x8E`) |
-
-## Testing without a furnace
-
-`tests/diag_test.cpp` plays the coordinator against the node logic on a PC, using frames captured from
-the live bus: join, refusal of address `01`, poll timing, status requests, timeouts/pauses, exact setting
-frames, the default-off gate, and allow-list rejection cases. Run it with `sh tests/run_tests.sh` (needs `g++`).
+| text sensors **Control board part number / serial number** | separate values from the control board's identification response (`0x8E`) |
