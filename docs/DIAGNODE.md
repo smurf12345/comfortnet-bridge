@@ -27,7 +27,7 @@ Unlike the sniffer, this firmware has a UART TX pin. What it is able to put on t
 | Node ID (`FB`), node list echo (`94`), `85`, shared-data echo (`FD`) | only as answers to the coordinator's questions |
 | Get config (`01`) / get status (`02`), empty payload, to the coordinator, routed to node type `01` | only with the poll switch ON: once after joining, then status every poll interval and config hourly |
 | Set-control command (`03`), to the coordinator, routed to node type `01` | only when **Thermostat: allow setting writes** is ON, and only for the settings below; followed by a get-status (`02`) to check it |
-| User-menu fetch (`41`), wildcard or specific Main Menu | read-only; supports thermostat `01`, furnace `02`, air-handler `03`, and heat-pump `05` node types. With the poll switch ON, furnace menus `1`–`6` are read once after joining, the Status Menu (`5`) every poll interval, and the CONFIG and DIAG menus (`1`, `2`) hourly |
+| User-menu fetch (`41`), wildcard or specific Main Menu | read-only; supports thermostat `01`, furnace `02`, air-handler `03`, and heat-pump `05` node types. With the poll switch ON, furnace menus `1`–`6` are read once after joining, the Status Menu (`5`) every 5 minutes, and the CONFIG and DIAG menus (`1`, `2`) hourly |
 
 **Fetch all user menus** requests the wildcard title list from each supported node type. For every
 returned title, the diagnostic node then requests Main Menus `01` through the count of titles found
@@ -247,13 +247,16 @@ everything it feeds once, one request at a time, so every entity gets a value:
 | 10 | furnace menu `6` (Non-CT AC) | CL kBTU / trim / profile / ON / OFF |
 
 After that, every **Bus node: poll interval** it reads the values that change while the system runs:
-thermostat status, furnace status and furnace Status Menu. Hourly it re-reads thermostat config,
-furnace config and furnace menus `1` and `2`. The thermostat on this bus never asks the furnace for
-its own config or status, so without these reads the sniffer never sees them. An unanswered
+thermostat status and furnace status. The CTK thermostat reads furnace status itself about once a
+minute, and the bridge decodes that reply too, so the bridge's own furnace-status read is skipped
+while the thermostat's is newer than one poll interval (the node summary counts these as
+`furnace-skipped`). The furnace Status Menu is read every 5 minutes; its CFM is the same number
+furnace status gives. Hourly it re-reads thermostat config, furnace config and furnace menus `1` and
+`2`. The thermostat never asks for the furnace config, so the sniffer alone never sees it. An unanswered
 furnace read is skipped, like a menu: it does not count towards the request pause. There is no blower
 RPM entity: the ECM motor is not a bus node here, and no furnace message carries RPM. Identification, set-up and Non-CT AC values only change when someone edits them, so
 they are read at priming only (press their **Fetch** button to refresh). The lists are
-`PRIME_REQUESTS`, `FAST_REQUESTS` and `SLOW_REQUESTS` in `components/comfortnet_diag/comfortnet_diag.h`.
+`PRIME_REQUESTS`, `FAST_REQUESTS`, `MENU_REQUESTS` and `SLOW_REQUESTS` in `components/comfortnet_diag/comfortnet_diag.h`.
 Example log:
 
 ```
@@ -331,7 +334,7 @@ was switched OFF stays OFF.
 | Entity | Meaning |
 |---|---|
 | switch **Bus node: join network** | OFF = silent. ON = join and answer polls |
-| switch **Bus node: poll thermostat status** | ON = prime once, then read thermostat status + furnace Status Menu every interval |
+| switch **Bus node: poll thermostat status** | ON = prime once, then read thermostat status (+ furnace status when the thermostat has not just read it) every interval, the furnace Status Menu every 5 min |
 | climate **(device name)** | the thermostat as a climate entity: mode, setpoints, room temperature/humidity, action, Schedule/Hold presets. Changes need the write switch ON and change the entity only once the thermostat confirms them |
 | switch **Thermostat: allow setting writes** | ON on a new device, then remembered across restarts; gates all thermostat settings, including the climate entity |
 | number **Bus node: poll interval** | seconds between the fast reads (15 to 600) |

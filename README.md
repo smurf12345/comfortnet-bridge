@@ -82,25 +82,53 @@ may not work: the CTK thermostat we tested refused it.
 
 **Thermostat**
 - Room temperature, Room humidity
-- Heat setpoint, Cool setpoint, Humidification setpoint, Dehumidification setpoint
-- Thermostat hold, Thermostat call, Thermostat heat cool demand, Thermostat dehumidify demand
-- Thermostat clock, Thermostat date, Thermostat clock offset
+- Heat setpoint, Cool setpoint, Humidification setpoint, Dehumidification setpoint (a setpoint the
+  thermostat reports as 0, meaning "not enabled", shows as unknown)
+- Thermostat operating state (off, cool, auto (cooling), heat, auto (heating), backup heat)
+- Thermostat hold, Temporary hold remaining (min), Thermostat away
+- Thermostat call, Thermostat heat cool demand, Thermostat humidify demand, Thermostat dehumidify demand
+- Thermostat clock, Thermostat clock offset (settles over the first half hour: the CTK reports whole
+  minutes), Thermostat date (disabled by default: the CTK never sets it)
 - Blower fan mode, Last thermostat command
-- Outdoor temperature
+- Outdoor temperature (disabled by default: only a communicating outdoor unit reports it)
 
 **Indoor unit (furnace) operation**
-- Indoor heat demand, Indoor heat actual, Indoor cool actual (%)
-- Indoor humidify demand, Indoor dehumidify demand, Indoor dehumidify actual (%)
-- Blower actual (%), Indoor airflow (CFM), Indoor unit Status Menu CFM, Indoor unit Status Menu mode
-- Defrost active, Emergency heat active, Equipment fault active (binary sensors)
-- Indoor unit diagnostic faults, Fault history
+- Indoor heat demand, Indoor heat actual, Indoor cool demand, Indoor cool actual (%)
+- Indoor humidify demand, Indoor humidify actual, Indoor dehumidify demand, Indoor dehumidify actual (%)
+- Blower demand, Blower actual (%), Blower delay remaining (s, disabled by default), Indoor airflow (CFM)
+- Indoor unit active fault: the fault the furnace shows on the thermostat (Set Diagnostics, repeated
+  every 5 minutes), "none" when there is none
+- Equipment fault active, Emergency heat active, Defrost active (heat pumps; disabled by default)
+- Indoor unit diagnostic faults (the furnace's stored fault list), Fault history
 
 **Indoor unit (furnace) equipment facts**
-- Indoor unit type, model number, serial number, identification
-- Indoor unit menu model number, serial number, software version
-- Heat stages, Cool stages, Furnace BTU output, Blower max airflow (CFM)
-- Indoor unit config input rate (kBtu/h), config heat stages, config fan HP
-- Selected user menu (the menu chosen with the **User menu** controls)
+- Indoor unit type, Heat stages, Cool stages ("modulating", "2-stage", "none"), Fuel type
+- Furnace input rating (BTU/h), Blower max airflow (CFM)
+- Furnace model number, serial number, software version (from the furnace's Identification menu)
+- Control board part number, serial number, identification (the control board's own identification,
+  which is why its serial differs from the furnace's)
+- Indoor unit config input rate, config heat stages, config fan HP; Indoor unit Status Menu CFM and mode
+- Selected user menu (disabled by default: shows the menu chosen with the **User menu** controls)
+
+Airflow is in ft³/min (CFM), with Home Assistant's volume flow rate device class.
+
+The entities read from the furnace's user menus (the "Indoor unit config ...", "Indoor unit Status
+Menu ...", "Furnace model/serial/software" and "Control board ..." entities) repeat values that other
+sensors already carry. They are diagnostic entities without long-term statistics. To keep them out of
+Home Assistant's history too, exclude them from the recorder in `configuration.yaml`:
+
+```yaml
+recorder:
+  exclude:
+    entity_globs:
+      - sensor.comfortnet_bridge_indoor_unit_config_*
+      - sensor.comfortnet_bridge_indoor_unit_status_menu_*
+      - sensor.comfortnet_bridge_furnace_*_number
+      - sensor.comfortnet_bridge_furnace_software_version
+      - sensor.comfortnet_bridge_control_board_*
+```
+
+(Use your device name in place of `comfortnet_bridge`.)
 
 **Bus and bridge health** (diagnostic)
 - Bus node joined, Bus node status, Bus node address, Bus node last polled, Bus node polls answered,
@@ -109,10 +137,22 @@ may not work: the CTK thermostat we tested refused it.
   (avg), Thermostat polls unanswered, Thermostat read requests answered / failed
 - Address 02 polls unanswered
 - Bus frames, Bus bad frames, Bus silence, Frames lost (queue)
-- Sniffer uptime, Sniffer Wi-Fi signal
+- Bridge uptime, Bridge Wi-Fi signal
 
 Heat pump sensors (heat actual, cool actual, dehumidify demand) are decoded but commented out in the
 YAML; uncomment them on a system with a communicating heat pump.
+
+**Renamed entities (December 2026).** Some entities got clearer names, so Home Assistant creates them
+anew and the old ones show as unavailable; delete the old ones from **Settings → Entities**. Their
+history does not carry over.
+
+| Old name | New name |
+|---|---|
+| Sniffer uptime / Sniffer Wi-Fi signal / Restart sniffer | Bridge uptime / Bridge Wi-Fi signal / Restart bridge |
+| Furnace BTU output | Furnace input rating |
+| Indoor unit model number / serial number / identification | Control board part number / serial number / identification |
+| Indoor unit menu model number / serial number / software version | Furnace model number / serial number / software version |
+| Heat stages, Cool stages (numbers) | Heat stages, Cool stages (text: "modulating", "1-stage") |
 
 ## Hardware
 

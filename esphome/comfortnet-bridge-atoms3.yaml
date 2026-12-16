@@ -1,7 +1,7 @@
 # ComfortNet Bridge - M5Stack AtomS3 + Atomic RS-485 Base
 # Goodman/Amana/Daikin ComfortNet monitor + diagnostic bus node
 #
-# Everything the receive-only sniffer does (same sensors, same names), plus an
+# Everything the receive-only sniffer does (same sensors), plus an
 # optional bus node that joins the network NEXT TO your real thermostat as a
 # "Diagnostic Device" (ClimateTalk node type 0x1E) and asks the thermostat for
 # status plus its display-scale configuration: room temperature and humidity,
@@ -16,7 +16,8 @@
 #   * ON -> answers the furnace's discovery, takes the address it is given
 #     (never the thermostat's), ACKs the polls it then receives.
 #   * "Bus node: poll thermostat status" ON -> additionally reads everything once
-#     after joining, then thermostat status + indoor Status Menu per interval.
+#     after joining, then thermostat status per interval (furnace status when
+#     the thermostat has not just read it) and the indoor Status Menu every 5 min.
 #   * "Thermostat: allow setting writes" ON -> allows only the documented
 #     thermostat settings (CmdRef 01/02/05/06/07/08), routed through the furnace and
 #     checked against the thermostat's next status. ON by default so the climate
@@ -231,7 +232,7 @@ interval:
             }
           }
   # No poller here: what is read, and how often, is set by PRIME_REQUESTS,
-  # FAST_REQUESTS and SLOW_REQUESTS in components/comfortnet_diag/comfortnet_diag.h.
+  # FAST_REQUESTS, MENU_REQUESTS and SLOW_REQUESTS in components/comfortnet_diag/comfortnet_diag.h.
 
 switch:
   # OFF = silent, exactly like the sniffer. ON = join the bus as a Diagnostic
@@ -676,7 +677,7 @@ button:
     on_press:
       - lambda: cn::monitor().summary(esp_timer_get_time());
   - platform: restart
-    name: "Restart sniffer"
+    name: "Restart bridge"
 
 # Keep periodic template polling for Home Assistant, but publish only state changes.
 sensor:
@@ -741,6 +742,8 @@ sensor:
   # do not reset this age).
   - platform: template
     name: "Thermostat status age"
+    entity_category: diagnostic
+    device_class: duration
     unit_of_measurement: s
     accuracy_decimals: 0
     # Overdue after two poll intervals (when the thermostat-status values go unknown).
@@ -757,6 +760,7 @@ sensor:
   # Thermostat (address 01): how fast it answers the coordinator's polls.
   - platform: template
     name: "Thermostat reply time (avg)"
+    entity_category: diagnostic
     unit_of_measurement: ms
     accuracy_decimals: 1
     filters: *only_changed_numeric
@@ -798,6 +802,8 @@ sensor:
   # Decoded system values.
   - platform: template
     name: "Outdoor temperature"
+    # Only a communicating outdoor unit reports one; enable it if you have one.
+    disabled_by_default: true
     unit_of_measurement: "°F"
     device_class: temperature
     state_class: measurement
@@ -810,7 +816,8 @@ sensor:
       return v;
   - platform: template
     name: "Indoor airflow"
-    unit_of_measurement: CFM
+    unit_of_measurement: "ft³/min"   # CFM; HA's volume flow unit
+    device_class: volume_flow_rate
     state_class: measurement
     accuracy_decimals: 0
     filters: *only_changed_numeric
@@ -821,11 +828,14 @@ sensor:
       return v;
   - platform: template
     name: "Indoor unit Status Menu CFM"
-    unit_of_measurement: CFM
-    state_class: measurement
+    # Menu copy of "Indoor airflow" (read every 5 min): diagnostic, and no
+    # state_class, so Home Assistant keeps no long-term statistics for it.
+    entity_category: diagnostic
+    unit_of_measurement: "ft³/min"
+    device_class: volume_flow_rate
     accuracy_decimals: 0
     filters: *only_changed_numeric
-    update_interval: 5s
+    update_interval: 60s
     lambda: |-
       float v = cn::monitor().indoor_status_menu_cfm;
       if (std::isnan(v)) return {};
@@ -833,11 +843,12 @@ sensor:
   # Indoor unit CONFIG menu (main 1, sub 0), from the hourly poller or the fetch button.
   - platform: template
     name: "Indoor unit config input rate"
+    entity_category: diagnostic
     icon: mdi:fire
     unit_of_measurement: "kBtu/h"
     accuracy_decimals: 0
     filters: *only_changed_numeric
-    update_interval: 15s
+    update_interval: 60s
     lambda: |-
       float v = cn::monitor().indoor_config_input_kbtu;
       if (std::isnan(v)) return {};
@@ -851,6 +862,33 @@ sensor:
     update_interval: 15s
     lambda: |-
       float v = cn::monitor().indoor_fan_pct;
+      if (std::isnan(v)) return {};
+      return v;
+  # What the blower was asked for (furnace status byte 5); "Blower actual" is what it runs.
+  - platform: template
+    name: "Blower demand"
+    icon: mdi:fan
+    unit_of_measurement: "%"
+    state_class: measurement
+    accuracy_decimals: 1
+    filters: *only_changed_numeric
+    update_interval: 15s
+    lambda: |-
+      float v = cn::monitor().indoor_fan_demand_pct;
+      if (std::isnan(v)) return {};
+      return v;
+  # Seconds the blower still waits before starting (furnace status byte 19).
+  - platform: template
+    name: "Blower delay remaining"
+    disabled_by_default: true
+    entity_category: diagnostic
+    device_class: duration
+    unit_of_measurement: s
+    accuracy_decimals: 0
+    filters: *only_changed_numeric
+    update_interval: 5s
+    lambda: |-
+      float v = cn::monitor().indoor_fan_delay_rem_s;
       if (std::isnan(v)) return {};
       return v;
   - platform: template
@@ -894,6 +932,17 @@ sensor:
       float v = cn::monitor().indoor_cool_actual;
       if (std::isnan(v)) return {};
       return v;
+  - platform: template
+    name: "Indoor cool demand"
+    unit_of_measurement: "%"
+    state_class: measurement
+    accuracy_decimals: 1
+    filters: *only_changed_numeric
+    update_interval: 15s
+    lambda: |-
+      float v = cn::monitor().indoor_cool_pct;
+      if (std::isnan(v)) return {};
+      return v;
 
   # Humidify/dehumidify: what the thermostat asks for and what the unit reports.
   - platform: template
@@ -905,8 +954,17 @@ sensor:
     update_interval: 5s
     lambda: return cn::monitor().stat_dehum_pct;
   - platform: template
+    name: "Thermostat humidify demand"
+    unit_of_measurement: "%"
+    state_class: measurement
+    accuracy_decimals: 1
+    filters: *only_changed_numeric
+    update_interval: 5s
+    lambda: return cn::monitor().stat_humid_pct;
+  - platform: template
     name: "Indoor humidify demand"
     unit_of_measurement: "%"
+    state_class: measurement
     accuracy_decimals: 1
     filters: *only_changed_numeric
     update_interval: 15s
@@ -914,9 +972,23 @@ sensor:
       float v = cn::monitor().indoor_humid_pct;
       if (std::isnan(v)) return {};
       return v;
+  # What the humidifier output actually does (furnace status byte 20).
+  - platform: template
+    name: "Indoor humidify actual"
+    icon: mdi:air-humidifier
+    unit_of_measurement: "%"
+    state_class: measurement
+    accuracy_decimals: 1
+    filters: *only_changed_numeric
+    update_interval: 15s
+    lambda: |-
+      float v = cn::monitor().indoor_humid_actual;
+      if (std::isnan(v)) return {};
+      return v;
   - platform: template
     name: "Indoor dehumidify demand"
     unit_of_measurement: "%"
+    state_class: measurement
     accuracy_decimals: 1
     filters: *only_changed_numeric
     update_interval: 15s
@@ -927,6 +999,7 @@ sensor:
   - platform: template
     name: "Indoor dehumidify actual"
     unit_of_measurement: "%"
+    state_class: measurement
     accuracy_decimals: 1
     filters: *only_changed_numeric
     update_interval: 15s
@@ -965,30 +1038,16 @@ sensor:
   #     if (std::isnan(v)) return {};
   #     return v;
 
-  # Equipment facts (Tier 2): stages, BTU and max airflow come from the furnace
-  # config read (REQ_FURNACE_CONFIG) once the bus node has joined. No blower RPM
-  # entity: the ECM motor is not a bus node here and no furnace message carries RPM.
+  # Equipment facts (Tier 2): input rating and max airflow come from the furnace
+  # config read (REQ_FURNACE_CONFIG) once the bus node has joined; stages and fuel
+  # are text sensors below. No blower RPM entity: the ECM motor is not a bus node
+  # here and no furnace message carries RPM.
+  # CmdRef Table 153 "furnace size": the INPUT rating (output is input x efficiency).
   - platform: template
-    name: "Heat stages"
-    accuracy_decimals: 0
-    filters: *only_changed_numeric
-    update_interval: 60s
-    lambda: |-
-      float v = cn::monitor().indoor_heat_stages;
-      if (std::isnan(v)) return {};
-      return v;
-  - platform: template
-    name: "Cool stages"
-    accuracy_decimals: 0
-    filters: *only_changed_numeric
-    update_interval: 60s
-    lambda: |-
-      float v = cn::monitor().indoor_cool_stages;
-      if (std::isnan(v)) return {};
-      return v;
-  - platform: template
-    name: "Furnace BTU output"
-    unit_of_measurement: BTU
+    name: "Furnace input rating"
+    icon: mdi:fire
+    unit_of_measurement: "BTU/h"
+    device_class: power
     accuracy_decimals: 0
     filters: *only_changed_numeric
     update_interval: 60s
@@ -998,7 +1057,8 @@ sensor:
       return v;
   - platform: template
     name: "Blower max airflow"
-    unit_of_measurement: CFM
+    unit_of_measurement: "ft³/min"
+    device_class: volume_flow_rate
     accuracy_decimals: 0
     filters: *only_changed_numeric
     update_interval: 60s
@@ -1052,6 +1112,7 @@ sensor:
     name: "Heat setpoint"
     unit_of_measurement: "°F"
     device_class: temperature
+    state_class: measurement
     accuracy_decimals: 0
     filters: *only_changed_numeric
     update_interval: 30s
@@ -1065,6 +1126,7 @@ sensor:
     name: "Cool setpoint"
     unit_of_measurement: "°F"
     device_class: temperature
+    state_class: measurement
     accuracy_decimals: 0
     filters: *only_changed_numeric
     update_interval: 30s
@@ -1074,11 +1136,13 @@ sensor:
                                          int64_t(ctd::node().request_every_s.load()) * 1000000);
       if (std::isnan(v)) return {};
       return v;
-  # Status MDI byte 4 (CmdRef Table 160); 0 = not enabled. Read-only: ClimateTalk
+  # Status MDI byte 4 (CmdRef Table 160); 0 = not enabled (unknown). Read-only: ClimateTalk
   # documents no command to change a humidity setpoint (docs/PROTOCOL.md).
   - platform: template
     name: "Humidification setpoint"
     icon: mdi:water-plus
+    device_class: humidity
+    state_class: measurement
     unit_of_measurement: "%"
     accuracy_decimals: 0
     filters: *only_changed_numeric
@@ -1089,10 +1153,12 @@ sensor:
                                          int64_t(ctd::node().request_every_s.load()) * 1000000);
       if (std::isnan(v)) return {};
       return v;
-  # Status MDI byte 5 (CmdRef Table 160); 0 = not enabled. Read-only, as above.
+  # Status MDI byte 5 (CmdRef Table 160); 0 = not enabled (unknown). Read-only, as above.
   - platform: template
     name: "Dehumidification setpoint"
     icon: mdi:water-minus
+    device_class: humidity
+    state_class: measurement
     unit_of_measurement: "%"
     accuracy_decimals: 0
     filters: *only_changed_numeric
@@ -1103,8 +1169,9 @@ sensor:
                                          int64_t(ctd::node().request_every_s.load()) * 1000000);
       if (std::isnan(v)) return {};
       return v;
-  # Thermostat clock (status MDI bytes 12-14) minus Home Assistant time at the
-  # moment that status reply arrived, in minutes. Positive = thermostat ahead.
+  # Thermostat clock (status MDI bytes 12-14) minus Home Assistant time, in
+  # minutes. Positive = thermostat ahead. The CTK reports whole minutes, so the
+  # value settles over the first half hour as readings narrow it down.
   - platform: template
     name: "Thermostat clock offset"
     icon: mdi:clock-alert-outline
@@ -1123,6 +1190,22 @@ sensor:
       float v = m.stat_clock_offset_min(t.hour * 3600 + t.minute * 60 + t.second, now);
       if (std::isnan(v)) return {};
       return v;
+  # Status MDI bytes 16-17: minutes left on a timed temporary hold (unknown otherwise).
+  - platform: template
+    name: "Temporary hold remaining"
+    icon: mdi:timer-sand
+    device_class: duration
+    unit_of_measurement: min
+    accuracy_decimals: 0
+    filters: *only_changed_numeric
+    update_interval: 30s
+    lambda: |-
+      // NAN (not "no update") when there is no timed hold, so the last count does
+      // not stay on screen after the hold ends.
+      auto &m = cn::monitor();
+      return m.stat_value(m.stat_hold_remaining_min, esp_timer_get_time(),
+                          ctd::node().requests_enabled.load(),
+                          int64_t(ctd::node().request_every_s.load()) * 1000000);
 
   # Bus health.
   - platform: template
@@ -1165,12 +1248,12 @@ sensor:
     update_interval: 30s
     lambda: return float(cn::queue_overflow());
   - platform: uptime
-    name: "Sniffer uptime"
+    name: "Bridge uptime"
     entity_category: diagnostic  
     update_interval: 900s
     filters: *only_changed_numeric
   - platform: wifi_signal
-    name: "Sniffer Wi-Fi signal"
+    name: "Bridge Wi-Fi signal"
     entity_category: diagnostic  
     filters:
       - delta: 3            # dBm; ignore normal 1-2 dBm jitter
@@ -1184,6 +1267,8 @@ binary_sensor:
     lambda: return ctd::joined();
   - platform: template
     name: "Defrost active"
+    # Heat pumps only; enable it on a system with one.
+    disabled_by_default: true
     device_class: running
     lambda: return cn::monitor().defrost_active();
   - platform: template
@@ -1195,7 +1280,20 @@ binary_sensor:
     device_class: problem
     lambda: |-
       auto &m = cn::monitor();
-      return m.indoor_fault_crit || m.indoor_fault_minor || m.hp_fault_crit || m.hp_fault_minor;
+      // Status fault bytes, or an active fault the equipment pushed to the thermostat (0x05).
+      return m.indoor_fault_crit || m.indoor_fault_minor || m.hp_fault_crit || m.hp_fault_minor ||
+             m.indoor_active_fault.active() || m.hp_active_fault.active();
+  # Status MDI byte 29 (CmdRef Table 160).
+  - platform: template
+    name: "Thermostat away"
+    icon: mdi:home-export-outline
+    lambda: |-
+      auto &m = cn::monitor();
+      if (m.stat_away == 0xFF ||
+          std::isnan(m.stat_value(0, esp_timer_get_time(), ctd::node().requests_enabled.load(),
+                                  int64_t(ctd::node().request_every_s.load()) * 1000000)))
+        return {};
+      return m.stat_away == 1;
   - platform: template
     name: "Thermostat answering polls"
     entity_category: diagnostic  
@@ -1206,6 +1304,9 @@ binary_sensor:
 text_sensor:
   - platform: template
     name: "Selected user menu"
+    # A tool for exploring menus with the "User menu: ..." controls; enable it to use them.
+    disabled_by_default: true
+    entity_category: diagnostic
     icon: mdi:book-open-page-variant
     # Publish (and log) a text value only when it changed.
     filters: &only_changed_text
@@ -1239,6 +1340,7 @@ text_sensor:
       return it->second;
   - platform: template
     name: "Indoor unit diagnostic faults"
+    entity_category: diagnostic
     icon: mdi:history
     filters: *only_changed_text
     update_interval: 5s
@@ -1248,37 +1350,41 @@ text_sensor:
       if (s.empty()) return {};
       return s;
   - platform: template
-    name: "Indoor unit menu model number"
+    name: "Furnace model number"
+    entity_category: diagnostic
     icon: mdi:identifier
     filters: *only_changed_text
-    update_interval: 5s
+    update_interval: 60s
     lambda: |-
-      auto &value = cn::monitor().indoor_menu_model_number;
+      auto &value = cn::monitor().indoor_menu_model_number;   // furnace menu: Identification
       if (value.empty()) return {};
       return value;
   - platform: template
-    name: "Indoor unit menu serial number"
+    name: "Furnace serial number"
+    entity_category: diagnostic
     icon: mdi:barcode
     filters: *only_changed_text
-    update_interval: 5s
+    update_interval: 60s
     lambda: |-
       auto &value = cn::monitor().indoor_menu_serial_number;
       if (value.empty()) return {};
       return value;
   - platform: template
-    name: "Indoor unit menu software version"
+    name: "Furnace software version"
+    entity_category: diagnostic
     icon: mdi:application-cog
     filters: *only_changed_text
-    update_interval: 5s
+    update_interval: 60s
     lambda: |-
       auto &value = cn::monitor().indoor_menu_software_version;
       if (value.empty()) return {};
       return value;
   - platform: template
     name: "Indoor unit config heat stages"
+    entity_category: diagnostic
     icon: mdi:fire-circle
     filters: *only_changed_text
-    update_interval: 15s
+    update_interval: 60s
     lambda: |-
       auto &value = cn::monitor().indoor_config_ht_stages;
       if (value.empty()) return {};
@@ -1286,9 +1392,10 @@ text_sensor:
   # Text, not a number: blower motors can be fractional ("1/2", "3/4").
   - platform: template
     name: "Indoor unit config fan HP"
+    entity_category: diagnostic
     icon: mdi:fan
     filters: *only_changed_text
-    update_interval: 15s
+    update_interval: 60s
     lambda: |-
       auto &value = cn::monitor().indoor_config_fan_hp;
       if (value.empty()) return {};
@@ -1331,6 +1438,8 @@ text_sensor:
       return s;
   - platform: template
     name: "Thermostat date"
+    # The CTK never sets its date ("not set"); enable it for a thermostat that does.
+    disabled_by_default: true
     icon: mdi:calendar
     filters: *only_changed_text
     update_interval: 60s
@@ -1371,16 +1480,71 @@ text_sensor:
     filters: *only_changed_text
     update_interval: 60s
     lambda: return cn::monitor().indoor_type;
+  # Furnace config (CmdRef Table 153): "modulating", "2-stage", "none".
+  - platform: template
+    name: "Heat stages"
+    icon: mdi:fire-circle
+    filters: *only_changed_text
+    update_interval: 60s
+    lambda: |-
+      const std::string s = cn::Monitor::stages_str(cn::monitor().indoor_heat_stages);
+      if (s.empty()) return {};
+      return s;
+  - platform: template
+    name: "Cool stages"
+    icon: mdi:snowflake
+    filters: *only_changed_text
+    update_interval: 60s
+    lambda: |-
+      const std::string s = cn::Monitor::stages_str(cn::monitor().indoor_cool_stages);
+      if (s.empty()) return {};
+      return s;
+  - platform: template
+    name: "Fuel type"
+    icon: mdi:gas-burner
+    filters: *only_changed_text
+    update_interval: 60s
+    lambda: |-
+      const std::string &s = cn::monitor().indoor_fuel;
+      if (s.empty()) return {};
+      return s;
+  # The fault the furnace pushes to the thermostat's screen (Set Diagnostics, 0x05),
+  # repeated every 5 minutes: "none" or e.g. "B4 MOTOR TRIPS (major 0B)".
+  - platform: template
+    name: "Indoor unit active fault"
+    icon: mdi:alert-circle-outline
+    filters: *only_changed_text
+    update_interval: 15s
+    lambda: |-
+      const std::string s = cn::monitor().indoor_active_fault.str();
+      if (s.empty()) return {};
+      return s;
+  # Status MDI byte 2: off / cool / auto (cooling) / heat / auto (heating) / backup heat.
+  - platform: template
+    name: "Thermostat operating state"
+    icon: mdi:thermostat
+    filters: *only_changed_text
+    update_interval: 30s
+    lambda: |-
+      auto &m = cn::monitor();
+      if (std::isnan(m.stat_value(0, esp_timer_get_time(), ctd::node().requests_enabled.load(),
+                                  int64_t(ctd::node().request_every_s.load()) * 1000000)))
+        return {};
+      const std::string s = m.stat_active_state();
+      if (s.empty()) return {};
+      return s;
   - platform: template
     name: "Indoor unit Status Menu mode"
+    entity_category: diagnostic
     filters: *only_changed_text
-    update_interval: 5s
+    update_interval: 60s
     lambda: |-
       auto &value = cn::monitor().indoor_status_menu_mode;
       if (value.empty()) return {};
       return value;
   - platform: template
-    name: "Indoor unit model number"
+    name: "Control board part number"
+    entity_category: diagnostic
     filters: *only_changed_text
     update_interval: 60s
     lambda: |-
@@ -1388,16 +1552,19 @@ text_sensor:
       if (s.empty()) return {};
       return s;
   - platform: template
-    name: "Indoor unit serial number"
+    name: "Control board serial number"
+    entity_category: diagnostic
     filters: *only_changed_text
     update_interval: 60s
     lambda: |-
       auto &s = cn::monitor().indoor_serial_number;
       if (s.empty()) return {};
       return s;
-  # Appears when the thermostat's dealer menu queries identification (0x8E).
+  # Appears when the thermostat's dealer menu queries identification (0x8E): the
+  # control board's part number, firmware and serial, not the furnace's.
   - platform: template
-    name: "Indoor unit identification"
+    name: "Control board identification"
+    entity_category: diagnostic
     filters: *only_changed_text
     update_interval: 60s
     lambda: |-

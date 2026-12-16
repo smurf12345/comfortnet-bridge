@@ -257,6 +257,34 @@ Payload starts with `00 <length>`, then the data bytes.
 
 The heat pump's status is only polled at some times. During cooling the heat pump polls the air handler instead, so heat-pump values can go stale.
 
+**Gas furnace (node type `02`, 22 bytes, CmdRef Table 161):** like the air handler, plus a cool
+demand and a cool actual: 0 / 1 faults, 2 / 3 heat / cool demand, 4 fan mode, 5 / 6 / 7 fan demand /
+rate / delay, 8 / 9 / 10 defrost / emergency / aux, 11 / 12 humidify / dehumidify demand, 13–14
+**airflow** (little-endian), 15 / 16 / 17 heat / cool / fan actual, 18 / 19 fan rate / delay
+remaining, 20 / 21 humidify / dehumidify actual. Percentages are value / 2. The CTK thermostat reads
+it about once a minute (`FF <- 01`, hdr `02 02 00`, message `02`), so a sniffer sees it without
+asking. Seen live: humidify demand `C8` and humidify actual `C8` (100 %) during a humidify call,
+heat demand 50 % with heat actual ramping 35 % → 50 %, and blower actual × blower max airflow
+(2,200 CFM) = the reported CFM.
+
+**Thermostat (node type `01`, 31 bytes, CmdRef Table 160):** byte 2 is the operating state, which
+differs from the system-switch command codes: 0 off, 1 cool, 2 auto (cooling), 3 heat, 4 auto
+(heating), 5 backup heat. Bytes 4 / 5 / 28 (humidification setpoint, dehumidification setpoint, RH)
+use 0 for "not enabled". Bytes 16–17 are minutes left on a timed temporary hold, and 29 is away
+mode. The CTK leaves bytes 16–27 (hold time, requested demands, date) at 0, and its seconds byte (14)
+is always 0: its clock has whole-minute resolution.
+
+## Set Diagnostics (`05`): the fault on the thermostat's screen
+
+The equipment tells the thermostat about an active fault with message `05` (CmdRef §5.5):
+`<node type> <major code> <minor code> <message length> <message, up to 15 ASCII characters>`. `FF`
+in a code byte means "no code to show". All zeros clear it. The thermostat answers `85` with `AC 06`.
+
+The furnace here sends `02 00 00 00` (no active fault) to the thermostat every 5 minutes. The bridge
+shows it as **Indoor unit active fault** ("none", or e.g. "B4 MOTOR TRIPS (major 0B)"), and it also
+turns on **Equipment fault active**. The furnace's stored fault list is a different thing: it comes
+from its Diagnostics user menu (**Indoor unit diagnostic faults**).
+
 ## Outdoor temperature (sensor reply `87` from the heat pump)
 
 Bytes 2–3 of the payload are a 16-bit little-endian value:

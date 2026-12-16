@@ -136,7 +136,7 @@ inline const char *mt_name(uint8_t mt) {
     case 0x01: return "get-config";
     case 0x02: return "get-status";
     case 0x03: return "control";
-    case 0x05: return "msg-0x05";
+    case 0x05: return "set-diagnostics";
     case 0x06: return "get-diagnostics";
     case 0x07: return "get-sensor";
     case 0x0E: return "get-ident";
@@ -212,6 +212,38 @@ class Monitor {
   float indoor_humid_pct = NAN;          // humidification demand
   float indoor_dehum_pct = NAN, indoor_dehum_actual = NAN;
   std::string indoor_fan_mode = "unknown";
+  // Furnace status d[3] / d[5] / d[20] / d[7] / d[19] (air handler: d[4] / d[18] / d[6] / d[17];
+  // it has no cool bytes). Demands are what the unit was asked for, actuals what it runs.
+  float indoor_cool_pct = NAN;           // cool requested demand
+  float indoor_fan_demand_pct = NAN;     // fan requested demand (indoor_fan_pct is the actual)
+  float indoor_humid_actual = NAN;       // humidifier output actually running
+  float indoor_fan_delay_s = NAN, indoor_fan_delay_rem_s = NAN;  // requested delay / still to wait
+  // When the last indoor status (0x82) was decoded, ours or one the thermostat asked for.
+  // Read by the bus node's task, which skips its own furnace-status read while this is fresh.
+  std::atomic<int64_t> indoor_status_us{0};
+  // Active fault the equipment pushes to the thermostat with Set Diagnostics (message 0x05,
+  // CmdRef 5.5): node type, major code, minor code, message length, ASCII message (max 15).
+  // All zero = no active fault; the furnace repeats it every 5 minutes. 0xFF = no code to show.
+  struct ActiveFault {
+    bool seen = false;
+    uint8_t major = 0, minor = 0;
+    std::string message;
+    int64_t us = 0;  // last report
+    bool active() const { return seen && (major || minor || !message.empty()); }
+    // "none", "B4 MOTOR TRIPS (major 0B)" or "major 0B minor 01"; "" before any report.
+    std::string str() const {
+      if (!seen) return "";
+      if (!active()) return "none";
+      char codes[40] = "";
+      size_t at = 0;
+      if (major && major != 0xFF) at += snprintf(codes + at, sizeof(codes) - at, "major %02X", major);
+      if (minor && minor != 0xFF)
+        snprintf(codes + at, sizeof(codes) - at, "%sminor %02X", at ? " " : "", minor);
+      if (message.empty()) return codes[0] ? codes : "fault (no code)";
+      return codes[0] ? message + " (" + codes + ")" : message;
+    }
+  };
+  ActiveFault indoor_active_fault, hp_active_fault;
   // Heat pump (node type 0x05), if one reports on this bus.
   float hp_heat_actual = NAN;       // compressor capacity actually running, heat (status d[5])
   float hp_cool_actual = NAN;       // same, cooling (status d[6])
@@ -219,6 +251,7 @@ class Monitor {
   uint8_t hp_fault_crit = 0, hp_fault_minor = 0;   // heat pump status d[0]/d[1]
   float hp_dehum_pct = NAN, hp_dehum_actual = NAN; // heat pump status d[4] / d[11]
   float stat_dehum_pct = 0;         // thermostat's last dehumidify command (0x62)
+  float stat_humid_pct = 0;         // thermostat's last humidify command (0x63)
   bool defrost = false, aux_heat = false, emergency_heat = false;
   // Tier-2 opportunistic decodes: appear when equipment registers (0x81 config),
   // or when the thermostat's dealer/diagnostic menus query the bus (0x8E ident,
@@ -245,8 +278,22 @@ class Monitor {
   std::string indoor_diag_faults;
   std::string stat_ident;               // combined thermostat identification from 0x8E
   std::string stat_model_number, stat_serial_number;
-  float indoor_heat_stages = NAN, indoor_cool_stages = NAN;  // config d[1] nibbles (0x0F = variable)
-  float indoor_btu = NAN;                // config d[4] * 1000
+  // Furnace configuration (0x81, CmdRef Table 153). Stage counts are 0-4, 15 = modulating,
+  // 0xFF = not read yet; see stages_str().
+  uint8_t indoor_heat_stages = 0xFF, indoor_cool_stages = 0xFF;
+  uint8_t indoor_fan_speeds = 0xFF, indoor_inducer_stages = 0xFF;
+  float indoor_btu = NAN;                // config d[4] "furnace size" kBtu * 1000: the INPUT rating
+  std::string indoor_fuel, indoor_ignition;  // "natural gas" / "propane"; "spark" / "silicon nitride" ...
+  int8_t indoor_humidifier_capable = -1, indoor_dehumidifier_capable = -1;  // config d[3] bits 1/0
+  // "modulating", "2-stage", "none", or "" when not read yet.
+  static std::string stages_str(uint8_t n) {
+    if (n == 0xFF) return "";
+    if (n == 0x0F) return "modulating";
+    if (n == 0) return "none";
+    char s[16];
+    snprintf(s, sizeof(s), "%u-stage", unsigned(n));
+    return s;
+  }
   float indoor_max_cfm = NAN;            // config d[7..8] (little endian, like every CFM field)
   std::string fault_history;             // 0x86 reply, null-separated ASCII entries
   float motor_rpm = NAN, motor_cfm = NAN;  // 0x1E DMA motor status reply
@@ -256,7 +303,7 @@ class Monitor {
   float stat_room_f = NAN, stat_display_temp_raw = NAN, stat_rh = NAN;
   float stat_heat_sp = NAN, stat_cool_sp = NAN;
   // CmdRef Table 160: MDI byte 4 = humidification, byte 5 = de-humidification
-  // setpoint (0 = not enabled, 1-100 = %RH).
+  // setpoint (0 = not enabled, 1-100 = %RH). 0 is stored as NAN (unknown), like RH 0.
   float stat_humidification_sp = NAN, stat_dehumidification_sp = NAN;
   // Thermostat clock from the status MDI, raw as sent (0xFF = unknown/unavailable):
   // byte 11 day of week (0 = Monday), 12 hour, 13 minute, 14 second,
@@ -288,18 +335,38 @@ class Monitor {
                stat_clock_date);
     return s;
   }
-  // Thermostat time minus the real time-of-day when that status reply arrived,
-  // in minutes (wrapped to +/-12 h). wall_seconds_of_day_now is "now" from a
-  // real clock; now_us is esp_timer time. NAN if either side is unknown.
-  float stat_clock_offset_min(int wall_seconds_of_day_now, int64_t now_us) const {
+  // Thermostat time minus the real time-of-day, in minutes (wrapped to +/-12 h).
+  // wall_seconds_of_day_now is "now" from a real clock; now_us is esp_timer time.
+  // NAN if either side is unknown.
+  //
+  // The CTK reports whole minutes (seconds always 00), so one reading only says the
+  // offset lies in a 60 s window, and single readings jumped between -1 and +1 min.
+  // Each new status reply adds its window; the estimate is the middle of where the
+  // windows from the last CLOCK_WINDOWS readings overlap, which narrows to a few
+  // seconds as the poll times drift through the minute. When the windows stop
+  // overlapping (the thermostat clock was set, or DST), only the newest one is kept.
+  static constexpr size_t CLOCK_WINDOWS = 30;
+  float stat_clock_offset_min(int wall_seconds_of_day_now, int64_t now_us) {
     if (wall_seconds_of_day_now < 0 || !stat_status_us || now_us < stat_status_us ||
         stat_clock_hour > 23 || stat_clock_min > 59) return NAN;
-    const double at_reply = wall_seconds_of_day_now - double(now_us - stat_status_us) / 1e6;
-    const double stat = stat_clock_hour * 3600.0 + stat_clock_min * 60.0 + (stat_clock_sec <= 59 ? stat_clock_sec : 0);
-    double diff = std::fmod(stat - at_reply, 86400.0);
-    if (diff > 43200.0) diff -= 86400.0;
-    if (diff < -43200.0) diff += 86400.0;
-    return float(diff / 60.0);
+    if (stat_status_us != clock_observed_us_) {
+      clock_observed_us_ = stat_status_us;
+      const double at_reply = wall_seconds_of_day_now - double(now_us - stat_status_us) / 1e6;
+      const bool has_sec = stat_clock_sec >= 1 && stat_clock_sec <= 59;
+      const double stat = stat_clock_hour * 3600.0 + stat_clock_min * 60.0 + (has_sec ? stat_clock_sec : 0);
+      double lo = std::fmod(stat - at_reply, 86400.0);
+      if (lo > 43200.0) lo -= 86400.0;
+      if (lo < -43200.0) lo += 86400.0;
+      clock_windows_.push_back({lo, lo + (has_sec ? 1.0 : 60.0)});
+      if (clock_windows_.size() > CLOCK_WINDOWS) clock_windows_.erase(clock_windows_.begin());
+      double a = -1e9, b = 1e9;
+      for (const auto &w : clock_windows_) { a = std::max(a, w.first); b = std::min(b, w.second); }
+      if (a > b) clock_windows_.erase(clock_windows_.begin(), clock_windows_.end() - 1);
+    }
+    if (clock_windows_.empty()) return NAN;
+    double a = -1e9, b = 1e9;
+    for (const auto &w : clock_windows_) { a = std::max(a, w.first); b = std::min(b, w.second); }
+    return float((a + b) / 2.0 / 60.0);
   }
   std::string stat_temp_scale = "unknown";
   std::atomic<uint8_t> stat_temp_scale_id{TEMP_SCALE_UNKNOWN};
@@ -312,6 +379,19 @@ class Monitor {
   int64_t stat_fan_manual_us = 0;
   // Status MDI byte 6: working (active) setpoint, degrees F.
   float stat_working_sp = NAN;
+  // Status MDI byte 2 as text: "off", "cool", "auto (cooling)", "heat", "auto (heating)",
+  // "backup heat"; "" before any status.
+  std::string stat_active_state() const {
+    static const char *const names[] = {"off", "cool", "auto (cooling)", "heat", "auto (heating)", "backup heat"};
+    if (stat_system_mode == 0xFF) return "";
+    return stat_system_mode < 6 ? names[stat_system_mode] : "unknown";
+  }
+  // Status MDI bytes 16-17: minutes left on a timed temporary hold. NAN unless the
+  // temporary-hold bit is set (the CTK sends 00 00 otherwise; 0xFFFF = disabled).
+  // Byte order is assumed low first like the display temperature: unconfirmed.
+  float stat_hold_remaining_min = NAN;
+  // Status MDI byte 29: 0 = away disabled/unavailable, 1 = away. 0xFF = not reported.
+  uint8_t stat_away = 0xFF;
   // Status MDI byte 15 (CmdRef Table 160): bit 0 permanent hold, 1 temporary hold,
   // 2 startup hold, 3 programmable hold. 0xFF = not reported yet.
   uint8_t stat_hold_flags = 0xFF;
@@ -601,6 +681,7 @@ class Monitor {
       last_sensor_87 = std::string(wall) + " " + hx;
       if (nt == 0x02 || nt == 0x05) { decode_outdoor(p, plen); if (!std::isnan(outdoor_f)) outdoor_us = f.last_us; }
     }
+    if (mt == 0x05) decode_set_diagnostics(p, plen);
     if (mt == 0x82) decode_status(nt, p, plen);
     if (mt == 0x81) decode_config(nt, p, plen);
     if (mt == 0xC1) decode_user_menu(nt, p, plen);
@@ -609,7 +690,7 @@ class Monitor {
     if (mt == 0x1D && plen >= 4) { dma_mdi_ = p[0]; dma_start_ = p[2]; }  // remembered for the 0x1E reply
     if (mt == 0x1E) decode_motor(p, plen);
     // Control, outdoor temperature and status are logged decoded above; raw-track everything else.
-    const bool decoded = (mt & 0x7F) == 0x03 || mt == 0xC1 || (mt == 0x87 && (nt == 0x02 || nt == 0x05)) ||
+    const bool decoded = (mt & 0x7F) == 0x03 || mt == 0x05 || mt == 0xC1 || (mt == 0x87 && (nt == 0x02 || nt == 0x05)) ||
                          (mt == 0x82 && (nt == 0x01 || nt == 0x02 || nt == 0x03 || nt == 0x05)) ||
                          (mt == 0x81 && (nt == 0x01 || nt == 0x02)) ||
                          mt == 0x8E || mt == 0x86 || mt == 0x1E;
@@ -809,8 +890,11 @@ class Monitor {
       ESP_LOGI(TAG, "[%s] %s%s%s %s refresh=%s  [%s]", wall.c_str(), from_.c_str(), reply ? "reply: " : "", what,
                detail, rf, hx);
     if (!reply && src == 0x01) {
-      last_command = wall + " " + what + " " + detail;
+      // No time prefix: Home Assistant records when the state changed, and a timestamp
+      // made every keep-alive repeat of the same command a new state.
+      last_command = std::string(what) + " " + detail;
       if (p[0] == 0x62) stat_dehum_pct = demand;
+      if (p[0] == 0x63) stat_humid_pct = demand;
       if (p[0] == 0x66 && plen >= 5 && p[3] == 0x00) {   // manual fan = the thermostat's Fan On/Auto
         stat_fan_manual = p[4] > 0 ? 1 : 0;
         stat_fan_manual_us = last_frame_us;
@@ -820,6 +904,33 @@ class Monitor {
         stat_mode = demand > 0 ? (p[0] == 0x64 ? "heat" : p[0] == 0x65 ? "cool" : "emergency heat") : "idle";
       }
     }
+  }
+
+  // 0x05 Set Diagnostics (CmdRef 5.5.1): <node type> <major> <minor> <msg len> <ASCII msg>.
+  // The furnace sends 02 00 00 00 ("no active fault") to the thermostat every 5 minutes.
+  void decode_set_diagnostics(const uint8_t *p, uint8_t plen) {
+    if (plen < 4) return;
+    ActiveFault *f = nullptr;
+    if (p[0] == 0x02 || p[0] == 0x03) f = &indoor_active_fault;
+    else if (p[0] == 0x05) f = &hp_active_fault;
+    std::string msg;
+    const size_t n = std::min<size_t>(p[3], plen - 4u);
+    for (size_t i = 0; i < n && p[4 + i]; ++i) msg.push_back(isprint(p[4 + i]) ? char(p[4 + i]) : '.');
+    while (!msg.empty() && msg.back() == ' ') msg.pop_back();
+    const char *name = node_type_name(p[0]);
+    if (!f) {
+      ESP_LOGI(TAG, "[%s] %sSET DIAGNOSTICS for node type %02X (%s): major %02X minor %02X \"%s\"", wall.c_str(),
+               from_.c_str(), p[0], name ? name : "?", p[1], p[2], msg.c_str());
+      return;
+    }
+    const std::string before = f->str();
+    f->seen = true; f->major = p[1]; f->minor = p[2]; f->message = msg; f->us = last_frame_us;
+    const std::string now = f->str();
+    if (now == before) return;
+    if (f->active())
+      ESP_LOGW(TAG, "[%s] %sACTIVE FAULT (%s): %s", wall.c_str(), from_.c_str(), name ? name : "?", now.c_str());
+    else
+      ESP_LOGI(TAG, "[%s] %sactive fault (%s): %s", wall.c_str(), from_.c_str(), name ? name : "?", now.c_str());
   }
 
   // 0x87 sensor reply: 00 02 <lo> <hi>. Bit 15 valid, bit 14 negative, bits 13-4 whole, bits 3-0 sixteenths.
@@ -1094,22 +1205,25 @@ class Monitor {
     }
     const uint8_t *d = p + 2;
     const uint8_t n = uint8_t(plen - 2);
-    char line[220];
+    char line[320];   // longest: the FURNACE line, ~260 characters
     if (nt == 0x02 && n >= 22) {  // gas furnace
       const float cfm = float(d[13] | (d[14] << 8));
       snprintf(line, sizeof(line),
                "FURNACE: fan %s demand %.1f%% actual %.1f%% %.0f CFM rate=%u | heat %.1f%% (actual %.1f%%) "
                "cool %.1f%% (actual %.1f%%) | defrost %.1f%% emergency %.1f%% aux %.1f%% | "
-               "humid %.1f%% dehum %.1f%% (actual %.1f%%) | faults %02X/%02X",
+               "humid %.1f%% (actual %.1f%%) dehum %.1f%% (actual %.1f%%) | fan delay %us (left %us) | faults %02X/%02X",
                fan_mode_name(d[4]), pct(d[5]), pct(d[17]), cfm, d[6], pct(d[2]), pct(d[15]),
                pct(d[3]), pct(d[16]), pct(d[8]), pct(d[9]), pct(d[10]),
-               pct(d[11]), pct(d[12]), pct(d[21]), d[0], d[1]);
+               pct(d[11]), pct(d[20]), pct(d[12]), pct(d[21]), d[7], d[19], d[0], d[1]);
       if (line != last_indoor_line_) { ESP_LOGI(TAG, "[%s] %s%s", wall.c_str(), from_.c_str(), line); last_indoor_line_ = line; }
       indoor_type = "gas furnace";
       indoor_cfm = cfm; indoor_fan_pct = pct(d[17]); indoor_fan_mode = fan_mode_name(d[4]);
       indoor_heat_pct = pct(d[2]); indoor_heat_actual = pct(d[15]); indoor_cool_actual = pct(d[16]);
       indoor_fault_crit = d[0]; indoor_fault_minor = d[1];
       indoor_humid_pct = pct(d[11]); indoor_dehum_pct = pct(d[12]); indoor_dehum_actual = pct(d[21]);
+      indoor_cool_pct = pct(d[3]); indoor_fan_demand_pct = pct(d[5]); indoor_humid_actual = pct(d[20]);
+      indoor_fan_delay_s = d[7]; indoor_fan_delay_rem_s = d[19];
+      indoor_status_us.store(last_frame_us);
       edge("DEFROST", d[8] > 0, defrost, pct(d[8]));
       edge("EMERGENCY HEAT", d[9] > 0, emergency_heat, pct(d[9]));
       edge("AUX HEAT", d[10] > 0, aux_heat, pct(d[10]));
@@ -1127,6 +1241,9 @@ class Monitor {
       indoor_heat_pct = pct(d[2]);
       indoor_fault_crit = d[0]; indoor_fault_minor = d[1];
       indoor_humid_pct = pct(d[10]); indoor_dehum_pct = pct(d[11]); indoor_dehum_actual = pct(d[19]);
+      indoor_fan_demand_pct = pct(d[4]); indoor_humid_actual = pct(d[18]);
+      indoor_fan_delay_s = d[6]; indoor_fan_delay_rem_s = d[17];
+      indoor_status_us.store(last_frame_us);
       edge("DEFROST (air handler)", d[7] > 0, defrost, pct(d[7]));
       edge("EMERGENCY HEAT (air handler)", d[8] > 0, emergency_heat, pct(d[8]));
       edge("AUX HEAT STRIPS (air handler)", d[9] > 0, aux_heat, pct(d[9]));
@@ -1149,6 +1266,12 @@ class Monitor {
       }
       if (!d[0] && !d[1]) hp_fault_logged_ = false;
     } else if (nt == 0x01 && n >= 11) {  // thermostat (only if something polls the stat)
+      // The bus node's status request is answered twice: by the thermostat to the
+      // coordinator, then relayed to us ~1 s later. The copy would move stat_status_us
+      // (and the clock-offset reading) off the thermostat's real reply time.
+      if (std::equal(p, p + plen, last_stat_payload_.begin(), last_stat_payload_.end()) &&
+          last_frame_us - stat_status_us < 3000000) return;
+      last_stat_payload_.assign(p, p + plen);
       if (plen > 15) {
         char raw[120];
         snprintf(raw, sizeof(raw), "p[8..15]=%02X:%02X:%02X:%02X:%02X:%02X:%02X:%02X "
@@ -1166,26 +1289,32 @@ class Monitor {
         stat_room_f = (t & 0xF000) ? NAN : float(t) / 16.0f;
       }
       stat_heat_sp = d[9]; stat_cool_sp = d[10];
-      if (n >= 5) stat_humidification_sp = d[4];
-      if (n >= 6) stat_dehumidification_sp = d[5];
+      // 0 = not enabled or unavailable (Table 160): unknown rather than "0 %".
+      if (n >= 5) stat_humidification_sp = d[4] ? float(d[4]) : NAN;
+      if (n >= 6) stat_dehumidification_sp = d[5] ? float(d[5]) : NAN;
       if (n >= 12) stat_clock_dow = d[11];
       if (n >= 13) stat_clock_hour = d[12];
       if (n >= 14) stat_clock_min = d[13];
       if (n >= 15) stat_clock_sec = d[14];
       if (n >= 28) { stat_clock_year = d[25]; stat_clock_month = d[26]; stat_clock_date = d[27]; }
-      if (n >= 29) stat_rh = d[28];
+      if (n >= 29) stat_rh = d[28] ? float(d[28]) : NAN;
       if (n >= 3) stat_system_mode = d[2];
       if (n >= 7) stat_working_sp = d[6];
       if (n >= 16) stat_hold_flags = uint8_t(d[15] & 0x0F);
+      if (n >= 18) {
+        const uint16_t left = uint16_t(d[16] | (d[17] << 8));
+        stat_hold_remaining_min = (stat_hold_flags & 0x02) && left != 0xFFFF ? float(left) : NAN;
+      }
+      if (n >= 30) stat_away = d[29];
       if (n >= 31) stat_fan_setting = d[30];
       stat_status_us = last_frame_us;
       snprintf(line, sizeof(line),
-               "THERMOSTAT STATUS: room %.4fF (display raw 0x%04X, %s) rh %.0f%% humidify sp %u%% dehumidify sp %u%% "
+               "THERMOSTAT STATUS: room %.2fF (display raw 0x%04X, %s) rh %u%% humidify sp %u%% dehumidify sp %u%% "
                "setpoints heat %.0f cool %.0f "
-               "(working %u) op=%u fan-setting=%u fan-manual=%s hold=%s | faults %02X/%02X",
-               stat_room_f, unsigned(stat_display_temp_raw), stat_temp_scale.c_str(), stat_rh,
-               unsigned(stat_humidification_sp), unsigned(stat_dehumidification_sp), stat_heat_sp,
-               stat_cool_sp, d[6], d[2], stat_fan_setting,
+               "(working %u) state=%s fan-setting=%u fan-manual=%s hold=%s | faults %02X/%02X",
+               stat_room_f, unsigned(stat_display_temp_raw), stat_temp_scale.c_str(), n >= 29 ? unsigned(d[28]) : 0u,
+               unsigned(d[4]), n >= 6 ? unsigned(d[5]) : 0u, stat_heat_sp,
+               stat_cool_sp, d[6], stat_active_state().c_str(), stat_fan_setting,
                stat_fan_manual == 0xFF ? "?" : stat_fan_manual ? "on" : "auto",
                stat_hold_flags == 0xFF ? "?" : stat_hold_str().c_str(), d[0], d[1]);
       if (line != last_stat_line_) { ESP_LOGI(TAG, "[%s] %s%s", wall.c_str(), from_.c_str(), line); last_stat_line_ = line; }
@@ -1217,13 +1346,23 @@ class Monitor {
     if (nt != 0x02) return;
     if (uint8_t(plen - 2) < 9) return;
     indoor_heat_stages = d[1] >> 4; indoor_cool_stages = d[1] & 0x0F;
-    indoor_btu = d[4] * 1000.0f;
+    indoor_fan_speeds = d[0] >> 4; indoor_inducer_stages = d[0] & 0x0F;
+    indoor_btu = d[4] ? d[4] * 1000.0f : NAN;  // 0 = unavailable
     indoor_max_cfm = float(d[7] | (d[8] << 8));  // LE: air handler sends D0 07 = 2000
-    static const char *const fuel[] = {"propane", "natural-gas", "fuel?", "fuel?"};  // CmdRef Table 153
-    ESP_LOGI(TAG, "[%s] %sFURNACE CONFIG: heat stages %u, cool stages %u (0xF=variable), %.0f BTU, "
-             "blower max %.0f CFM, fuel=%s, fan speeds %u",
-             wall.c_str(), from_.c_str(), unsigned(d[1] >> 4), unsigned(d[1] & 15), indoor_btu, indoor_max_cfm,
-             fuel[(d[2] >> 2) & 3], unsigned(d[0] >> 4));
+    static const char *const fuel[] = {"propane", "natural gas", "", ""};                       // bits 3-2
+    static const char *const ignition[] = {"spark", "silicon carbide", "silicon nitride", ""};  // bits 5-4
+    indoor_fuel = fuel[(d[2] >> 2) & 3];
+    indoor_ignition = ignition[(d[2] >> 4) & 3];
+    indoor_humidifier_capable = (d[3] >> 1) & 1;
+    indoor_dehumidifier_capable = d[3] & 1;
+    ESP_LOGI(TAG, "[%s] %sFURNACE CONFIG: heat %s, cool %s, fan speeds %s, inducer %s, input %.0f BTU/h, "
+             "blower max %.0f CFM, blower motor code %u (12 = 1 HP), fuel %s, ignition %s, humidifier %s, "
+             "dehumidifier %s",
+             wall.c_str(), from_.c_str(), stages_str(indoor_heat_stages).c_str(),
+             stages_str(indoor_cool_stages).c_str(), stages_str(indoor_fan_speeds).c_str(),
+             stages_str(indoor_inducer_stages).c_str(), indoor_btu, indoor_max_cfm, unsigned(d[6]),
+             indoor_fuel.empty() ? "?" : indoor_fuel.c_str(), indoor_ignition.empty() ? "?" : indoor_ignition.c_str(),
+             indoor_humidifier_capable ? "yes" : "no", indoor_dehumidifier_capable ? "yes" : "no");
   }
 
   // The furnace's 0x8E response uses three strings after its 4-byte header;
@@ -1333,6 +1472,9 @@ class Monitor {
   }
 
   std::map<std::string, int64_t> flag_since_;
+  std::vector<uint8_t> last_stat_payload_;                      // relayed-copy check
+  int64_t clock_observed_us_ = 0;                               // status the offset last used
+  std::vector<std::pair<double, double>> clock_windows_;        // offset windows, seconds
   std::string last_indoor_line_, last_hp_line_, last_stat_line_, last_stat_clock_line_;
   bool defrost_hp_ = false, indoor_fault_logged_ = false, hp_fault_logged_ = false;
   uint16_t status_mismatch_warned_ = 0;  // (node type << 8 | length) last warned about

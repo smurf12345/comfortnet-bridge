@@ -96,8 +96,10 @@ struct Req {
 };
 constexpr Req REQ_STAT_CONFIG = {0x01, STAT_TYPE, 0, 0};     // display scale
 constexpr Req REQ_STAT_STATUS = {0x02, STAT_TYPE, 0, 0};     // room temp + RH, setpoints, mode, fan, clock
-// Furnace's own MDIs (CmdRef §7.3.2 Table 153 / §7.4.2 Table 161). The thermostat on
-// this bus never asks for them, so the sniffer alone never sees them.
+// Furnace's own MDIs (CmdRef §7.3.2 Table 153 / §7.4.2 Table 161). The CTK thermostat
+// reads furnace status itself about once a minute (the monitor decodes that reply too),
+// so the fast schedule skips our own read while the sniffed one is fresh. It never
+// asks for the furnace config.
 constexpr Req REQ_FURNACE_CONFIG = {0x01, FURNACE_TYPE, 0, 0};  // heat/cool stages, kBTU, blower max CFM
 constexpr Req REQ_FURNACE_STATUS = {0x02, FURNACE_TYPE, 0, 0};  // fan mode, demands, CFM, faults
 constexpr Req REQ_MENU_CONFIG = {0x41, FURNACE_TYPE, 1, 0};  // input rate, heat stages, fan HP
@@ -113,7 +115,11 @@ constexpr Req PRIME_REQUESTS[] = {REQ_STAT_CONFIG, REQ_STAT_STATUS, REQ_FURNACE_
                                   REQ_FURNACE_CONFIG, REQ_MENU_DIAG, REQ_MENU_IDENT, REQ_MENU_CONFIG,
                                   REQ_MENU_SETUP, REQ_MENU_NONCT};
 // Every "Bus node: poll interval": the values that change while the system runs.
-constexpr Req FAST_REQUESTS[] = {REQ_STAT_STATUS, REQ_FURNACE_STATUS, REQ_MENU_STATUS};
+// REQ_FURNACE_STATUS is skipped when the thermostat's own read is fresh (see tick()).
+constexpr Req FAST_REQUESTS[] = {REQ_STAT_STATUS, REQ_FURNACE_STATUS};
+// Every Config::menu_every_us: the indoor Status Menu only adds its mode text
+// ("50% HEAT"); its CFM is the same number furnace status already gives.
+constexpr Req MENU_REQUESTS[] = {REQ_MENU_STATUS};
 // Every Config::slow_every_us: things that change rarely. Identification, set-up and
 // Non-CT AC values only change when someone edits them, so they are read at priming only.
 constexpr Req SLOW_REQUESTS[] = {REQ_STAT_CONFIG, REQ_FURNACE_CONFIG, REQ_MENU_DIAG, REQ_MENU_CONFIG};
@@ -126,6 +132,7 @@ struct Config {
   int64_t slot_min_us = 150 * MS, slot_max_us = 1200 * MS;  // spec allows 100-2500 ms
   int64_t first_request_us = 15000 * MS;  // after joining
   int64_t slow_every_us = 3600000 * MS;   // SLOW_REQUESTS interval (1 h)
+  int64_t menu_every_us = 300000 * MS;    // MENU_REQUESTS interval (5 min)
   // The furnace coordinator is slow (~0.5 s turnarounds, 3-4 s idle gaps), and a routed
   // request needs our poll, the thermostat's poll and the relay back.
   int64_t request_timeout_us = 20000 * MS;
@@ -236,7 +243,8 @@ struct Stats {
            unhandled = 0, naks = 0, discoveries = 0, discovery_replies = 0, requests_sent = 0,
            request_replies = 0, request_timeouts = 0, request_naks = 0, request_unrelayed = 0, request_pauses = 0,
            late_tx = 0, join_pauses = 0, controls_sent = 0, control_replies = 0,
-           duplicate_requests = 0;
+           duplicate_requests = 0,
+           overheard_skips = 0;   // furnace-status reads skipped: the thermostat's own was fresh
   // Settings checked against the next thermostat status (written by the main loop).
   std::atomic<uint32_t> controls_confirmed{0}, controls_mismatched{0};
   uint32_t controls_unverified = 0;
@@ -552,11 +560,23 @@ class Node {
           for (const Req &r : PRIME_REQUESTS) schedule_request(r);
           next_fast_us_ = now + fast_us;
           next_slow_us_ = now + cfg.slow_every_us;
+          next_menu_us_ = now + cfg.menu_every_us;
           ev('I', "priming: %u reads queued (thermostat config/status, indoor unit menus)", unsigned(sched_.size()));
         }
         if (now >= next_fast_us_) {
-          for (const Req &r : FAST_REQUESTS) schedule_request(r);
+          // The thermostat's own furnace-status read (about once a minute) is decoded
+          // by the monitor; ask ourselves only when that one is older than an interval.
+          const int64_t indoor_us = cn::monitor().indoor_status_us.load();
+          const bool indoor_fresh = indoor_us && now >= indoor_us && now - indoor_us < fast_us;
+          for (const Req &r : FAST_REQUESTS) {
+            if (r == REQ_FURNACE_STATUS && indoor_fresh) { ++st.overheard_skips; continue; }
+            schedule_request(r);
+          }
           next_fast_us_ = now + fast_us;
+        }
+        if (now >= next_menu_us_) {
+          for (const Req &r : MENU_REQUESTS) schedule_request(r);
+          next_menu_us_ = now + cfg.menu_every_us;
         }
         if (now >= next_slow_us_) {
           for (const Req &r : SLOW_REQUESTS) schedule_request(r);
@@ -704,7 +724,8 @@ class Node {
   std::atomic<uint32_t> menu_mailbox_{0};   // 1<<24 | target<<16 | main<<8 | sub; 0 = empty
   std::atomic<bool> fetch_all_menus_{false};
   bool prime_due_ = false;
-  int64_t next_fast_us_ = 0, next_slow_us_ = 0;
+  int64_t next_fast_us_ = 0, next_slow_us_ = 0, next_menu_us_ = 0;
+  bool scale_assumption_warned_ = false;
   bool slot_armed_ = false, slot_traffic_ = false; int64_t slot_due_ = 0;
   int64_t wait_since_ = 0;
   uint8_t join_addr_ = 0, join_subnet_ = 0;
@@ -840,8 +861,10 @@ class Node {
       return false;
     }
     if ((command == CTL_HEAT_SETPOINT || command == CTL_COOL_SETPOINT) &&
-        temp_scale == cn::TEMP_SCALE_UNKNOWN) {
-      ev('W', "thermostat setting %02X using Fahrenheit assumption: display scale is unknown", command);
+        temp_scale == cn::TEMP_SCALE_UNKNOWN && !scale_assumption_warned_) {
+      scale_assumption_warned_ = true;  // once per boot: it repeated on every write
+      ev('W', "thermostat setting %02X using Fahrenheit assumption: display scale is unknown "
+              "(warned once per boot)", command);
     }
     if (!thermostat_setting_value_allowed(command, value)) {
       ev('W', "thermostat setting %02X rejected: value %u is outside the allow-list", command, value);
@@ -1225,7 +1248,7 @@ inline void summary() {
            "NODE %s polls=%lu replies=%lu acks=%lu data_rx=%lu sent=%lu acked=%lu resends=%lu dropped=%lu "
            "joins=%lu join_pauses=%lu drops=%lu echoes=%lu busy=%lu blocked=%lu late=%lu unhandled=%lu naks=%lu | "
            "controls sent=%lu replies=%lu confirmed=%lu mismatched=%lu unverified=%lu | requests "
-           "answered=%lu/%lu timeouts=%lu refused=%lu unrelayed=%lu pauses=%lu | reply min=%lu avg=%lu max=%lu ms",
+           "answered=%lu/%lu timeouts=%lu refused=%lu unrelayed=%lu pauses=%lu furnace-skipped=%lu | reply min=%lu avg=%lu max=%lu ms",
            status().c_str(), (unsigned long)s.polls, (unsigned long)s.poll_replies, (unsigned long)s.acks_sent,
            (unsigned long)s.data_rx, (unsigned long)s.responses_sent, (unsigned long)s.responses_acked,
            (unsigned long)s.resends, (unsigned long)s.dropped_responses, (unsigned long)s.joins, (unsigned long)s.join_pauses,
@@ -1236,6 +1259,7 @@ inline void summary() {
            (unsigned long)s.controls_unverified,
            (unsigned long)s.request_replies, (unsigned long)s.requests_sent, (unsigned long)s.request_timeouts,
            (unsigned long)s.request_naks, (unsigned long)s.request_unrelayed, (unsigned long)s.request_pauses,
+           (unsigned long)s.overheard_skips,
            (unsigned long)(s.reply.n ? s.reply.min_us / 1000 : 0), (unsigned long)(s.reply.avg_us() / 1000),
            (unsigned long)(s.reply.max_us / 1000));
 }
