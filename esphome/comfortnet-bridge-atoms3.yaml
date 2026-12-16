@@ -44,6 +44,13 @@ esphome:
   name: ${device_name}
   friendly_name: ${friendly_name}
   comment: ComfortNet monitor + diagnostic bus node + thermostat climate entity
+  # Home Assistant shows this version on the device page (Firmware). Releases
+  # use Home Assistant's calendar versions, YEAR.MONTH.PATCH: the copy of this
+  # file attached to a GitHub release has the release's version here and its
+  # components pinned to that release. "dev" = this file straight from main.
+  project:
+    name: smurf12345.comfortnet-bridge
+    version: dev
   # The climate entity uses the climate API introduced in ESPHome 2026.11.
   min_version: 2026.11.0
   on_boot:

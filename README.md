@@ -153,15 +153,30 @@ Assistant, or the `esphome` command line). A one-click web installer is planned.
    writes** (under the device's Configuration entities) is ON by default; turn it OFF to make the bridge
    read-only.
 
-The YAML pulls the firmware components straight from this repository (`github://smurf12345/comfortnet-bridge@main`),
-so you only need the one file.
+The YAML pulls the firmware components straight from this repository, so you only need the one file.
 
-**Updating:** click **Install** again in the ESPHome Device Builder. It downloads the latest components
-from this repository and updates the device over Wi-Fi.
+### Versions
+
+Releases use Home Assistant's calendar versions, `YEAR.MONTH.PATCH` (for example `2026.12.0`, then
+`2026.12.1`). Every change to the firmware on `main` publishes a new
+[release](https://github.com/smurf12345/comfortnet-bridge/releases), and Home Assistant shows the
+installed version on the device page under **Firmware**.
+
+- **Release YAML (recommended):** download `comfortnet-bridge-atoms3.yaml` from a release. Its
+  components are pinned to that release (`github://smurf12345/comfortnet-bridge@2026.12.0`), so
+  reinstalling always builds the same code.
+- **The YAML on `main`** uses `@main` and reports its version as `dev`. You always get the latest
+  components.
+
+**Updating:** with a release YAML, copy the newer release's YAML over yours, keeping your own
+`device_name`, `friendly_name` and pins (or just change the `@` version in `external_components` and
+`project: version`). Then click **Install** in the ESPHome Device Builder, and it updates the device over
+Wi-Fi. With the `main` YAML, just click **Install** again.
 
 **Coming from comfortnet-esp32-thermostat's diag node?** Keep your device's existing `device_name` and
 `friendly_name` (for example `goodman-sniffer`), so Home Assistant keeps its entities and history. The
-only other change is the `external_components` source: `github://smurf12345/comfortnet-bridge@main`.
+only other change is the `external_components` source: `github://smurf12345/comfortnet-bridge@<version>`
+(or `@main`).
 
 ## Documentation
 

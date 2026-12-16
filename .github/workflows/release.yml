@@ -1,0 +1,70 @@
+# Publishes a GitHub release on every push to main that changes the firmware.
+#
+# Versions follow Home Assistant's calendar scheme, YEAR.MONTH.PATCH
+# (https://developers.home-assistant.io/docs/core/development/versioning/):
+# the first release in a month is YEAR.MONTH.0, and each later one that
+# month bumps PATCH. Tags have no "v" prefix, as in Home Assistant.
+#
+# The release carries a stamped copy of the firmware YAML: esphome.project
+# version set to the release version (Home Assistant shows it as the device's
+# firmware version), and external_components pinned to the release tag
+# instead of @main, so installing that file always builds the same code.
+
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'components/**'
+      - 'esphome/comfortnet-bridge-atoms3.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Work out the next version
+        id: version
+        run: |
+          year=$(date -u +%Y)
+          month=$(date -u +%-m)
+          last=$(git tag -l "${year}.${month}.*" \
+            | sed -n "s/^${year}\.${month}\.\([0-9]\+\)$/\1/p" \
+            | sort -n | tail -1)
+          if [ -z "$last" ]; then patch=0; else patch=$((last + 1)); fi
+          echo "version=${year}.${month}.${patch}" >> "$GITHUB_OUTPUT"
+
+      - name: Stamp the version into the firmware YAML
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p build
+          sed -e "s/^    version: dev$/    version: ${VERSION}/" \
+              -e "s|github://smurf12345/comfortnet-bridge@main|github://smurf12345/comfortnet-bridge@${VERSION}|" \
+            esphome/comfortnet-bridge-atoms3.yaml > build/comfortnet-bridge-atoms3.yaml
+          grep -q "^    version: ${VERSION}$" build/comfortnet-bridge-atoms3.yaml
+          grep -q "github://smurf12345/comfortnet-bridge@${VERSION}$" build/comfortnet-bridge-atoms3.yaml
+          ! grep -q "comfortnet-bridge@main" build/comfortnet-bridge-atoms3.yaml
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release create "${VERSION}" \
+            build/comfortnet-bridge-atoms3.yaml \
+            --target "$GITHUB_SHA" \
+            --title "${VERSION}" \
+            --generate-notes
