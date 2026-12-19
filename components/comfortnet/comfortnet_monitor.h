@@ -305,6 +305,13 @@ class Monitor {
   // CmdRef Table 160: MDI byte 4 = humidification, byte 5 = de-humidification
   // setpoint (0 = not enabled, 1-100 = %RH). 0 is stored as NAN (unknown), like RH 0.
   float stat_humidification_sp = NAN, stat_dehumidification_sp = NAN;
+  // Thermostat configuration (0x81, CmdRef Table 150) bytes 3-4: "Filter Time - Hrs".
+  // 0 = disabled, 0xFFFF = not used (stored as NAN). The spec doesn't say whether it is the
+  // replacement interval or the hours left (CmdRef 0x14 counts the timer down while the fan
+  // runs), so this is reported raw. Byte order assumed low byte first, like the CTK's other
+  // two-byte fields; the raw bytes are logged to confirm. Refreshed at join and hourly.
+  float stat_filter_hours = NAN;
+  int64_t stat_config_us = 0;
   // Thermostat clock from the status MDI, raw as sent (0xFF = unknown/unavailable):
   // byte 11 day of week (0 = Monday), 12 hour, 13 minute, 14 second,
   // 25 year offset from 2000, 26 month (0 = January), 27 date (1-31).
@@ -1338,6 +1345,13 @@ class Monitor {
     const uint8_t *d = p + 2;
     if (nt == 0x01) {
       if (uint8_t(plen - 2) <= 10) return;
+      {
+        const uint16_t fh = uint16_t(d[3] | (uint16_t(d[4]) << 8));
+        stat_filter_hours = fh == 0xFFFF ? NAN : float(fh);
+        stat_config_us = last_frame_us;
+        ESP_LOGI(TAG, "[%s] %sTHERMOSTAT CONFIG: filter time bytes[3..4]=%02X:%02X -> %u h (LE) / %u h (BE)",
+                 wall.c_str(), from_.c_str(), d[3], d[4], unsigned(fh), unsigned((uint16_t(d[3]) << 8) | d[4]));
+      }
       stat_temp_scale = (d[10] & 0x20) ? "fahrenheit" : "celsius";
     stat_temp_scale_id.store((d[10] & 0x20) ? TEMP_SCALE_FAHRENHEIT : TEMP_SCALE_CELSIUS);
       ESP_LOGI(TAG, "[%s] %sTHERMOSTAT CONFIG: display scale %s", wall.c_str(), from_.c_str(), stat_temp_scale.c_str());

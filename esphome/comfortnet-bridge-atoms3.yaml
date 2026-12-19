@@ -1169,6 +1169,22 @@ sensor:
                                          int64_t(ctd::node().request_every_s.load()) * 1000000);
       if (std::isnan(v)) return {};
       return v;
+  # Thermostat configuration bytes 3-4 (CmdRef Table 150, "Filter Time - Hrs"). Read once at
+  # join and then hourly. Interval vs hours-left is not yet confirmed on hardware; 0 may mean
+  # disabled or expired. Read-only: resetting it (command 0x14) is not on the allow-list.
+  - platform: template
+    name: "Filter time"
+    icon: mdi:air-filter
+    device_class: duration
+    state_class: measurement
+    unit_of_measurement: h
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    filters: *only_changed_numeric
+    update_interval: 60s
+    lambda: |-
+      if (!cn::monitor().stat_config_us || std::isnan(cn::monitor().stat_filter_hours)) return {};
+      return cn::monitor().stat_filter_hours;
   # Thermostat clock (status MDI bytes 12-14) minus Home Assistant time, in
   # minutes. Positive = thermostat ahead. The CTK reports whole minutes, so the
   # value settles over the first half hour as readings narrow it down.
