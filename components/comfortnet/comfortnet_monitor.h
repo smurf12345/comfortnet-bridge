@@ -343,8 +343,8 @@ class Monitor {
   // (MOR/Wake, DAY/Leave, EVE/Return, NHT/Sleep) as a start-time byte (b6-b2 hour, b1-b0
   // minute, read here as quarter hours) and a temperature byte (b6-b0 setpoint, b7 fan).
   // Added because the status setpoint bytes 6/9 did not track the active period on the
-  // tested CTK (docs/PROTOCOL.md). That CTK's Get Configuration reply has no tag 1, so the
-  // only source tried now is the experimental DMA read probe (decode_dma_reply). UNVALIDATED:
+  // tested CTK (docs/PROTOCOL.md). That CTK's Get Configuration reply has no tag 1 and it
+  // refused DMA reads of a schedule block, so this fills only on other thermostats. UNVALIDATED:
   // the quarter-hour minutes and how unused periods are marked are guesses.
   uint8_t stat_sched[112] = {};
   uint8_t stat_sched_len = 0;       // bytes received: 56 = heat only, 112 = heat + cool
@@ -1654,31 +1654,28 @@ class Monitor {
   uint8_t dma_pkt_ = 0, dma_range_ = 0;
 
   // DMA read reply (0x9D, API Table 34: "as defined by profile specification"). The reply
-  // layout is unknown, so it is always logged raw. A reply to the schedule read (config
-  // MDI, packet 1) carrying at least the requested bytes is fed to the schedule decoder,
-  // taking the LAST range+1 bytes in case the reply starts with an echo of the request.
+  // layout is unknown, so it is always logged raw. For a status read the bytes are also
+  // set beside the same Table 160 bytes of the last Get Status reply (DB ID n = MDI byte
+  // n-1), both where the reply is the bare data and where it starts with a 4-byte echo of
+  // the request, so the log shows which layout (if any) the thermostat uses.
   void decode_dma_reply(uint8_t src, uint8_t dst, const uint8_t *p, uint8_t plen) {
     char hx[3 * 120];
     to_hex(p, plen, hx, sizeof(hx));
     ESP_LOGI(TAG, "[%s] %sDMA READ REPLY to MDI %02X packet %u DB ID %u + %u: %u bytes: %s", wall.c_str(),
              route(src, dst).c_str(), dma_mdi_, dma_pkt_, dma_start_, dma_range_, unsigned(plen), hx);
+    dma_replies++;
     const unsigned want = unsigned(dma_range_) + 1;
-    if (dma_mdi_ == 0x01 && dma_pkt_ == 0x01 && dma_start_ == 1 && want >= 56 && plen >= want) {
-      const uint8_t *d = p + (plen - want);
-      const uint8_t n = uint8_t(want > 112 ? 112 : want);
-      const bool changed = n != stat_sched_len || !std::equal(d, d + n, stat_sched);
-      std::copy(d, d + n, stat_sched);
-      stat_sched_len = n;
-      stat_sched_us = last_frame_us;
-      ESP_LOGI(TAG, "[%s] DMA READ: schedule taken from reply bytes %u..%u", wall.c_str(), unsigned(plen - want),
-               unsigned(plen - 1));
-      if (changed) log_schedule_();
-    }
-    if (dma_mdi_ == 0x01 && dma_pkt_ == 0x00 && dma_start_ == 1 && want >= 5 && plen >= want) {
-      const uint8_t *d = p + (plen - want);
-      ESP_LOGI(TAG, "[%s] DMA READ: config bytes[3..4] (filter time) = %02X:%02X", wall.c_str(), d[3], d[4]);
-    }
+    if (dma_mdi_ != 0x02 || dma_start_ == 0 || last_stat_payload_.size() < 2 + dma_start_ - 1 + want) return;
+    const uint8_t *ref = last_stat_payload_.data() + 2 + (dma_start_ - 1);
+    char rh[3 * 8];
+    to_hex(ref, uint8_t(want), rh, sizeof(rh));
+    const bool bare = plen == want && std::equal(p, p + want, ref);
+    const bool echoed = plen == want + 4 && std::equal(p + 4, p + 4 + want, ref);
+    ESP_LOGI(TAG, "[%s] DMA READ: Get Status has %s at DB ID %u: %s", wall.c_str(), rh, unsigned(dma_start_),
+             bare ? "MATCH (bare data)" : echoed ? "MATCH (after 4-byte echo)" : "no match");
+    if (bare || echoed) dma_matches++;
   }
+  uint32_t dma_replies = 0, dma_matches = 0;
   void track_change(uint8_t src, uint8_t dst, uint8_t nt, uint8_t mt, const uint8_t *p, uint8_t plen) {
     if (mt == 0xFD && plen == 0) return;
     // nt (header byte 6) = type of the node that originated the data, so data

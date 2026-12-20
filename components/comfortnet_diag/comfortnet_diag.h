@@ -90,24 +90,31 @@ constexpr uint8_t FURNACE_TYPE = 0x02;  // indoor unit (gas furnace); its user m
 struct Req {
   uint8_t mt;      // 0x01 get config, 0x02 get status, 0x41 get user menu, 0x1D DMA read
   uint8_t target;  // node type the coordinator routes it to
-  uint8_t main;    // user menu: main menu; DMA read: MDI code (01 config, 02 status)
+  uint8_t main;    // user menu: main menu; DMA read: MDI code (01 config, 02 status, 07 sensor, 0E ident)
   uint8_t sub;     // user menu: sub menu; DMA read: MDI packet ID
-  uint8_t start = 0;  // DMA read only: first DB ID (1 = first byte)
+  uint8_t start = 0;  // DMA read only: first DB ID (1 = first byte per spec)
   uint8_t range = 0;  // DMA read only: bytes after the first (0 = one byte)
   bool operator==(const Req &o) const {
     return mt == o.mt && target == o.target && main == o.main && sub == o.sub && start == o.start && range == o.range;
   }
 };
 
-// Experimental DMA reads (CmdRef §5.15, API Table 32: payload MDI, packet ID, start DB ID,
-// range; reply 0x9D). Sent once per press of "Thermostat: DMA read probe", never on a
-// schedule. The CTK's Get Configuration reply holds only 9 bytes (no schedule, no filter
-// time), so this checks whether DMA can reach Table 150 directly. Thermostats are not
-// required to support DMA reads (HVAC profile §9.1.1 lists control commands only).
-constexpr Req REQ_DMA_STAT_STATUS = {0x1D, 0x01, 0x02, 0x00, 1, 30};    // control: the 31 status bytes
-constexpr Req REQ_DMA_STAT_CONFIG0 = {0x1D, 0x01, 0x01, 0x00, 1, 32};   // Table 150 tag 0 (33 bytes)
-constexpr Req REQ_DMA_STAT_SCHEDULE = {0x1D, 0x01, 0x01, 0x01, 1, 111}; // Table 150 tag 1 (112 bytes)
-constexpr Req DMA_PROBE_REQUESTS[] = {REQ_DMA_STAT_STATUS, REQ_DMA_STAT_CONFIG0, REQ_DMA_STAT_SCHEDULE};
+// Experimental DMA reads (CmdRef §5.15, API Tables 32-34: payload MDI code, packet ID,
+// start DB ID, range; reply 0x9D). Sent once per press of "Thermostat: DMA read probe",
+// never on a schedule. DB ID 1 is the first data byte of the MDI and range = bytes after
+// the first, so DB ID n = Table 160 byte n-1. The first probe (2026-12-20) asked for more
+// bytes than the CTK's config MDI holds (9) and was refused, so these are small reads that
+// stay inside each MDI. DB ID 0 checks the 0-based numbering the ECM motor spec uses.
+// Thermostats are not required to support DMA reads (HVAC profile §9.1.1).
+constexpr Req REQ_DMA_STATUS_B1 = {0x1D, 0x01, 0x02, 0x00, 1, 0};   // status DB 1: critical fault
+constexpr Req REQ_DMA_STATUS_B0 = {0x1D, 0x01, 0x02, 0x00, 0, 0};   // status DB 0 (0-based test)
+constexpr Req REQ_DMA_STATUS_WSP = {0x1D, 0x01, 0x02, 0x00, 7, 0};  // status DB 7: working setpoint
+constexpr Req REQ_DMA_STATUS_SP = {0x1D, 0x01, 0x02, 0x00, 10, 1};  // status DB 10-11: heat, cool setpoint
+constexpr Req REQ_DMA_CONFIG_B1 = {0x1D, 0x01, 0x01, 0x00, 1, 0};   // config DB 1
+constexpr Req REQ_DMA_IDENT_B1 = {0x1D, 0x01, 0x0E, 0x00, 1, 0};    // identification DB 1
+constexpr Req REQ_DMA_SENSOR_B1 = {0x1D, 0x01, 0x07, 0x00, 1, 0};   // sensor DB 1
+constexpr Req DMA_PROBE_REQUESTS[] = {REQ_DMA_STATUS_B1, REQ_DMA_STATUS_B0, REQ_DMA_STATUS_WSP, REQ_DMA_STATUS_SP,
+                                      REQ_DMA_CONFIG_B1, REQ_DMA_IDENT_B1, REQ_DMA_SENSOR_B1};
 constexpr Req REQ_STAT_CONFIG = {0x01, STAT_TYPE, 0, 0};     // display scale
 constexpr Req REQ_STAT_STATUS = {0x02, STAT_TYPE, 0, 0};     // room temp + RH, setpoints, mode, fan, clock
 // Furnace's own MDIs (CmdRef §7.3.2 Table 153 / §7.4.2 Table 161). The CTK thermostat
@@ -236,11 +243,11 @@ inline bool allowed_out(const Out &o, bool controls_enabled = false) {
              o.d[10] == 0x01 && o.d[11] <= 0x0A && o.d[12] <= 0x0A &&
              o.d[13] == 0x00 && o.d[14] == 0x00 && o.d[15] == 0xF0;
     }
-    case 0x1D:  // read-only DMA read of the thermostat's config or status MDI, routed by node type
+    case 0x1D:  // small read-only DMA read of a thermostat MDI (config, status, sensor, ident)
       return o.len == 16 && o.d[0] == COORD && o.d[1] != 0 && o.d[1] != THERMOSTAT_ADDR && o.d[2] != 0 &&
              o.d[3] == 0x02 && o.d[4] == STAT_TYPE && o.d[5] == 0 && o.d[6] == NODE_TYPE && o.d[9] == 4 &&
-             (o.d[10] == 0x01 || o.d[10] == 0x02) && o.d[11] <= 0x01 && o.d[12] >= 1 &&
-             unsigned(o.d[12]) + o.d[13] <= 112;
+             (o.d[10] == 0x01 || o.d[10] == 0x02 || o.d[10] == 0x07 || o.d[10] == 0x0E) && o.d[11] == 0x00 &&
+             o.d[12] <= 31 && o.d[13] <= 3 && unsigned(o.d[12]) + o.d[13] <= 32;
     case 0x03: {  // thermostat setting, exactly as build_setting() makes it
       const uint8_t plen = setting_payload_len(o.d[10], o.d[12]);
       return controls_enabled && o.len == 12 + plen && o.d[0] == COORD && o.d[1] != 0 &&

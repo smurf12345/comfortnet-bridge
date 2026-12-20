@@ -308,12 +308,25 @@ This CTK's filter reminder is calendar based and stays on the thermostat.
 (01 config, 02 status, 07 sensor, 0E identification), MDI packet ID, start DB ID (1 = first byte),
 range (bytes after the first; 0 = one byte). The packet ID is taken to be the Table 150 DB ID tag,
 so packet 1 would be the schedule. Thermostats are not required to support it (HVAC profile §9.1.1
-lists control commands only). The **Thermostat: DMA read probe** button sends three one-shot reads
-to the thermostat (status DB 1+30 as a control, config packet 0 DB 1+32, config packet 1 DB 1+111),
-logs each reply raw as `DMA READ REPLY`, and decodes a schedule reply into `THERMOSTAT SCHEDULE` log
-lines (heat Mon..Sun then cool, 4 periods a day, start byte b6-b2 hour / b1-b0 minute read as quarter
-hours, temperature byte b6-b0). A failed DMA read does not count towards the read pause. Not yet
-tried on hardware.
+lists control commands only). The **Thermostat: DMA read probe** button sends one-shot reads to the
+thermostat and logs each reply raw as `DMA READ REPLY`. A failed DMA read does not count towards the
+read pause.
+
+**First probe on the tested CTK (2026-12-20): refused.** Config packet 0 (DB 1+32) was answered
+with the 4 bytes `54:55:54:75`, packet 1 (DB 1+111) with `54:54:54:3A`: the same junk reply the CTK
+gives to the fan command 07 (`52:55:54:67`), as long as the request and no data. The coordinator
+relayed both normally and the bus stayed healthy. Those reads asked for more bytes than exist (the
+CTK's config MDI holds 9), so the refusal may mean "out of range" rather than "no DMA".
+
+**Second probe (small, in-range reads).** The button now sends seven one-byte or two-byte reads:
+status DB 1 (critical fault), DB 0 (the 0-based numbering the ECM motor spec's examples use),
+DB 7 (working setpoint, Table 160 byte 6) and DB 10-11 (heat and cool setpoint, bytes 9-10), then
+config, identification and sensor DB 1. Every status reply is compared with the same bytes of the
+last Get Status reply, logged as `DMA READ: Get Status has .. at DB ID ..: MATCH (bare data)`,
+`MATCH (after 4-byte echo)` or `no match`. The allow-list takes only MDI 01/02/07/0E, packet 0,
+DB ID 0-31 and at most 4 bytes. What DMA could give if it works: the same MDI bytes as the Get
+messages, one byte at a time. If the CTK answers DMA from live memory while its status message
+goes stale (see the setpoint notes above), a DB 7 read would give the true working setpoint.
 
 ## Set Diagnostics (`05`): the fault on the thermostat's screen
 

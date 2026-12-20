@@ -78,9 +78,9 @@ setpoint command** (numbers), **Thermostat: system mode command** (select) and *
 schedule** (button). There is also a **Thermostat: fan mode command** select (Auto / On), which may or
 may not work: the CTK thermostat we tested refused it.
 
-**Thermostat: DMA read probe** (diagnostic button, experimental, read-only) sends three one-shot
-DMA reads to the thermostat to check whether it will hand over its schedule and filter time that
-way, and logs the replies. See docs/PROTOCOL.md.
+**Thermostat: DMA read probe** (diagnostic button, experimental, read-only) sends seven small
+one-shot DMA reads to the thermostat (status, config, identification and sensor bytes), logs the
+replies and compares the status bytes with its normal status message. See docs/PROTOCOL.md.
 
 ### Sensors
 

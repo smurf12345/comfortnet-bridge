@@ -666,9 +666,10 @@ button:
     icon: mdi:clipboard-text-outline
     on_press:
       - lambda: ctd::summary();
-  # EXPERIMENTAL, read-only: three one-shot DMA reads (0x1D) of the thermostat: its status
-  # (control), configuration packet 0 (filter time) and packet 1 (schedule). Replies are
-  # logged as "DMA READ REPLY"; a schedule reply also logs "THERMOSTAT SCHEDULE" lines.
+  # EXPERIMENTAL, read-only: seven one-shot, 1-2 byte DMA reads (0x1D) of the thermostat:
+  # status DB IDs 1, 0, 7 (working setpoint) and 10-11 (heat/cool setpoint), then config,
+  # identification and sensor DB ID 1. Replies are logged as "DMA READ REPLY"; status
+  # replies are compared with the last Get Status ("DMA READ: Get Status has ...").
   # Needs the join switch ON. The thermostat may not support DMA reads at all.
   - platform: template
     name: "Thermostat: DMA read probe"
