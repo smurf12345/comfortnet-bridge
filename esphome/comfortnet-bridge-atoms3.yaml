@@ -1108,8 +1108,13 @@ sensor:
                                          int64_t(ctd::node().request_every_s.load()) * 1000000);
       if (std::isnan(v)) return {};
       return v;
+  # Status MDI byte 9 (CmdRef Table 160, "Heat Set Point"). Seen on a CTK on 2026-12-19:
+  # it is NOT the setpoint the thermostat runs now. On a schedule it reads the lower of the
+  # current and the next period's heat setpoint (Wake 68 -> 67 from Leave), so it gets this
+  # name. Unvalidated: needs more testing (holds, Auto/Cool mode, other thermostats).
   - platform: template
-    name: "Heat setpoint"
+    name: "Next scheduled setpoint"
+    icon: mdi:calendar-clock
     unit_of_measurement: "°F"
     device_class: temperature
     state_class: measurement
@@ -1134,6 +1139,40 @@ sensor:
       float v = cn::monitor().stat_value(cn::monitor().stat_cool_sp, esp_timer_get_time(),
                                          ctd::node().requests_enabled.load(),
                                          int64_t(ctd::node().request_every_s.load()) * 1000000);
+      if (std::isnan(v)) return {};
+      return v;
+  # Setpoints worked out from the thermostat's own schedule (config DB ID tag 1, read at
+  # join and hourly) at the thermostat's own clock (status bytes 11-13). Added because the
+  # status setpoint bytes did not follow the active period on the tested CTK. TESTING: a
+  # hold, or a schedule edit made within the last hour, is not reflected yet.
+  - platform: template
+    name: "Schedule heat setpoint"
+    icon: mdi:calendar-clock
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 0
+    filters: *only_changed_numeric
+    update_interval: 30s
+    lambda: |-
+      auto &m = cn::monitor();
+      float v = m.stat_value(m.sched_setpoint(0), esp_timer_get_time(), ctd::node().requests_enabled.load(),
+                             int64_t(ctd::node().request_every_s.load()) * 1000000);
+      if (std::isnan(v)) return {};
+      return v;
+  - platform: template
+    name: "Schedule cool setpoint"
+    icon: mdi:calendar-clock
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 0
+    filters: *only_changed_numeric
+    update_interval: 30s
+    lambda: |-
+      auto &m = cn::monitor();
+      float v = m.stat_value(m.sched_setpoint(1), esp_timer_get_time(), ctd::node().requests_enabled.load(),
+                             int64_t(ctd::node().request_every_s.load()) * 1000000);
       if (std::isnan(v)) return {};
       return v;
   # Status MDI byte 4 (CmdRef Table 160); 0 = not enabled (unknown). Read-only: ClimateTalk
@@ -1450,6 +1489,34 @@ text_sensor:
                                   int64_t(ctd::node().request_every_s.load()) * 1000000)))
         return {};
       const std::string s = m.stat_clock_time();
+      if (s.empty()) return {};
+      return s;
+  # The schedule period in effect at the thermostat's clock, e.g. "Sun Wake 08:45 heat 68
+  # cool 73". TESTING, see "Schedule heat setpoint".
+  - platform: template
+    name: "Schedule period"
+    icon: mdi:calendar-clock
+    filters: *only_changed_text
+    update_interval: 30s
+    lambda: |-
+      auto &m = cn::monitor();
+      if (std::isnan(m.stat_value(0, esp_timer_get_time(), ctd::node().requests_enabled.load(),
+                                  int64_t(ctd::node().request_every_s.load()) * 1000000)))
+        return {};
+      const std::string s = m.sched_period_text();
+      if (s.empty()) return {};
+      return s;
+  # Config bytes 3-4 as text: "not used" (FF:FF, e.g. a calendar-based filter reminder),
+  # "disabled" (0) or hours, with the raw bytes. The numeric "Filter time" sensor is unknown
+  # in the first two cases.
+  - platform: template
+    name: "Filter timer"
+    icon: mdi:air-filter
+    entity_category: diagnostic
+    filters: *only_changed_text
+    update_interval: 60s
+    lambda: |-
+      const std::string s = cn::monitor().stat_filter_text();
       if (s.empty()) return {};
       return s;
   - platform: template

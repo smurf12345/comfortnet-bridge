@@ -82,8 +82,16 @@ may not work: the CTK thermostat we tested refused it.
 
 **Thermostat**
 - Room temperature, Room humidity
-- Heat setpoint, Cool setpoint, Humidification setpoint, Dehumidification setpoint (a setpoint the
-  thermostat reports as 0, meaning "not enabled", shows as unknown)
+- Next scheduled setpoint, Cool setpoint, Humidification setpoint, Dehumidification setpoint (a
+  setpoint the thermostat reports as 0, meaning "not enabled", shows as unknown)
+- *Next scheduled setpoint* is the thermostat's reported heat setpoint. On the tested CTK it is
+  not the setpoint in use now: on a schedule it reads the lower of the current and the next
+  period's heat setpoint. This is still being tested and validated. The climate entity's
+  target temperature comes from the same value.
+- Schedule heat setpoint, Schedule cool setpoint, Schedule period (testing): worked out from the
+  thermostat's own schedule (read at join and hourly) at the thermostat's clock. Holds are not
+  applied.
+- Filter timer (diagnostic): "not used", "disabled" or hours, with the raw bytes
 - Thermostat operating state (off, cool, auto (cooling), heat, auto (heating), backup heat)
 - Thermostat hold, Temporary hold remaining (min), Thermostat away
 - Thermostat call, Thermostat heat cool demand, Thermostat humidify demand, Thermostat dehumidify demand

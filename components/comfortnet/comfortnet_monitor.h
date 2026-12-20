@@ -312,6 +312,92 @@ class Monitor {
   // two-byte fields; the raw bytes are logged to confirm. Refreshed at join and hourly.
   float stat_filter_hours = NAN;
   int64_t stat_config_us = 0;
+  // The same two bytes in wire order, for the "Filter timer" text sensor.
+  uint8_t stat_filter_b0 = 0, stat_filter_b1 = 0;
+
+  // "not used (raw FF:FF)", "disabled (raw 00:00)", "720 h (raw D0:02)", or "" before the
+  // first config reply. A thermostat with a calendar-based filter reminder reports FF:FF.
+  std::string stat_filter_text() const {
+    if (!stat_config_us) return "";
+    const uint16_t v = uint16_t(stat_filter_b0 | (uint16_t(stat_filter_b1) << 8));
+    char s[48];
+    if (v == 0xFFFF) snprintf(s, sizeof(s), "not used (raw %02X:%02X)", stat_filter_b0, stat_filter_b1);
+    else if (v == 0) snprintf(s, sizeof(s), "disabled (raw %02X:%02X)", stat_filter_b0, stat_filter_b1);
+    else snprintf(s, sizeof(s), "%u h (raw %02X:%02X)", unsigned(v), stat_filter_b0, stat_filter_b1);
+    return s;
+  }
+
+  // Thermostat schedule: configuration DB ID tag 1 (CmdRef Table 150), 112 bytes. Bytes 0-55
+  // are the heat profile Mon..Sun, 56-111 the cool profile Mon..Sun; each day has 4 periods
+  // (MOR/Wake, DAY/Leave, EVE/Return, NHT/Sleep) as a start-time byte (b6-b2 hour, b1-b0
+  // minute, read here as quarter hours) and a temperature byte (b6-b0 setpoint, b7 fan).
+  // Added because the status setpoint bytes 6/9 did not track the active period on the
+  // tested CTK (docs/PROTOCOL.md). UNVALIDATED: the quarter-hour minutes and how unused
+  // periods are marked are guesses; every config reply logs the raw block to check.
+  uint8_t stat_sched[112] = {};
+  uint8_t stat_sched_len = 0;       // bytes received: 56 = heat only, 112 = heat + cool
+  int64_t stat_sched_us = 0;
+  std::string stat_config_tags;     // DB ID tags/lengths in the last config reply, e.g. "0/33 1/112"
+
+  static const char *sched_period_name(int period) {
+    static const char *const names[] = {"Wake", "Leave", "Return", "Sleep"};
+    return period >= 0 && period <= 3 ? names[period] : "?";
+  }
+
+  // One schedule entry. block 0 = heat, 1 = cool. False if missing or implausible
+  // (hour > 23 or setpoint outside 35-99 F), which is how unused periods are skipped.
+  bool sched_entry(int block, int day, int period, uint8_t &hour, uint8_t &minute, uint8_t &temp) const {
+    const int i = block * 56 + day * 8 + period * 2;
+    if (block < 0 || block > 1 || day < 0 || day > 6 || period < 0 || period > 3 || i + 1 >= stat_sched_len)
+      return false;
+    hour = uint8_t((stat_sched[i] >> 2) & 0x1F);
+    minute = uint8_t((stat_sched[i] & 0x03) * 15);
+    temp = uint8_t(stat_sched[i + 1] & 0x7F);
+    return hour <= 23 && temp >= 35 && temp <= 99;
+  }
+
+  // The scheduled setpoint in effect at the thermostat's own clock: the latest period that
+  // has started, looking back across days. NAN without a schedule or a valid clock.
+  float sched_setpoint(int block, int *day_out = nullptr, int *period_out = nullptr) const {
+    if (!stat_sched_us || stat_clock_dow > 6 || stat_clock_hour > 23 || stat_clock_min > 59) return NAN;
+    const int now = stat_clock_hour * 60 + stat_clock_min;
+    for (int back = 0; back <= 7; back++) {
+      const int day = (stat_clock_dow + 7 - back) % 7;
+      int best = -1, best_start = -1;
+      uint8_t best_temp = 0;
+      for (int p = 0; p < 4; p++) {
+        uint8_t h, m, t;
+        if (!sched_entry(block, day, p, h, m, t)) continue;
+        const int start = h * 60 + m;
+        if (back == 0 && start > now) continue;
+        if (start >= best_start) { best_start = start; best = p; best_temp = t; }
+      }
+      if (best >= 0) {
+        if (day_out) *day_out = day;
+        if (period_out) *period_out = best;
+        return float(best_temp);
+      }
+    }
+    return NAN;
+  }
+
+  // "Sun Wake 08:45 heat 68 cool 73", or "" when unknown.
+  std::string sched_period_text() const {
+    int day = -1, period = -1;
+    const float heat = sched_setpoint(0, &day, &period);
+    if (std::isnan(heat)) return "";
+    static const char *const days[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+    uint8_t h = 0, m = 0, t = 0;
+    sched_entry(0, day, period, h, m, t);
+    const float cool = sched_setpoint(1);
+    char s[64];
+    if (std::isnan(cool))
+      snprintf(s, sizeof(s), "%s %s %02u:%02u heat %.0f", days[day], sched_period_name(period), h, m, heat);
+    else
+      snprintf(s, sizeof(s), "%s %s %02u:%02u heat %.0f cool %.0f", days[day], sched_period_name(period), h, m,
+               heat, cool);
+    return s;
+  }
   // Thermostat clock from the status MDI, raw as sent (0xFF = unknown/unavailable):
   // byte 11 day of week (0 = Monday), 12 hour, 13 minute, 14 second,
   // 25 year offset from 2000, 26 month (0 = January), 27 date (1-31).
@@ -1340,14 +1426,69 @@ class Monitor {
   // 0x81 configuration replies; thermostat MDI scale is bit 5 of d[10]
   // (kdschlosser/ClimateTalk ThermostatMDI.scale). Furnace fields are also
   // decoded for the coordinator's gas-furnace node.
+  // Walks the DB ID blocks of a thermostat config reply (Generic spec §7.2: tag, length,
+  // data, repeated) and keeps the schedule (tag 1). Logs the tag list, and the decoded heat
+  // schedule plus the raw block whenever it changes.
+  void decode_stat_config_tags_(const uint8_t *p, uint8_t plen) {
+    std::string tags;
+    size_t i = 0;
+    while (i + 2 <= plen) {
+      const uint8_t tag = p[i], len = p[i + 1];
+      char t[24];
+      snprintf(t, sizeof(t), "%s%u/%u", tags.empty() ? "" : " ", unsigned(tag), unsigned(len));
+      tags += t;
+      if (i + 2 + len > plen) { tags += " (cut short)"; break; }
+      if (tag == 0x01 && len >= 56) {
+        const uint8_t n = len > 112 ? 112 : len;
+        const bool changed = n != stat_sched_len || !std::equal(p + i + 2, p + i + 2 + n, stat_sched);
+        std::copy(p + i + 2, p + i + 2 + n, stat_sched);
+        stat_sched_len = n;
+        stat_sched_us = last_frame_us;
+        if (changed) log_schedule_();
+      }
+      i += 2u + len;
+    }
+    if (i < plen) tags += " +" + std::to_string(plen - i) + " bytes";
+    if (tags != stat_config_tags) {
+      ESP_LOGI(TAG, "[%s] %sTHERMOSTAT CONFIG: %u bytes, DB ID tag/length: %s%s", wall.c_str(), from_.c_str(),
+               unsigned(plen), tags.c_str(), stat_sched_len ? "" : " (no schedule block)");
+      stat_config_tags = tags;
+    }
+  }
+
+  void log_schedule_() {
+    static const char *const days[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+    for (int block = 0; block < 2 && block * 56 < stat_sched_len; block++) {
+      for (int day = 0; day < 7; day++) {
+        std::string line;
+        char raw[32];
+        to_hex(stat_sched + block * 56 + day * 8, 8, raw, sizeof(raw));
+        for (int p = 0; p < 4; p++) {
+          uint8_t h, m, t;
+          char e[32];
+          if (sched_entry(block, day, p, h, m, t))
+            snprintf(e, sizeof(e), " %s %02u:%02u %u", sched_period_name(p), h, m, unsigned(t));
+          else
+            snprintf(e, sizeof(e), " %s --", sched_period_name(p));
+          line += e;
+        }
+        ESP_LOGI(TAG, "[%s] THERMOSTAT SCHEDULE %s %s:%s | raw %s", wall.c_str(), block ? "cool" : "heat", days[day],
+                 line.c_str(), raw);
+      }
+    }
+  }
+
   void decode_config(uint8_t nt, const uint8_t *p, uint8_t plen) {
     if (plen < 4 || p[0] != 0x00) return;
     const uint8_t *d = p + 2;
     if (nt == 0x01) {
+      decode_stat_config_tags_(p, plen);
       if (uint8_t(plen - 2) <= 10) return;
       {
         const uint16_t fh = uint16_t(d[3] | (uint16_t(d[4]) << 8));
         stat_filter_hours = fh == 0xFFFF ? NAN : float(fh);
+        stat_filter_b0 = d[3];
+        stat_filter_b1 = d[4];
         stat_config_us = last_frame_us;
         ESP_LOGI(TAG, "[%s] %sTHERMOSTAT CONFIG: filter time bytes[3..4]=%02X:%02X -> %u h (LE) / %u h (BE)",
                  wall.c_str(), from_.c_str(), d[3], d[4], unsigned(fh), unsigned((uint16_t(d[3]) << 8) | d[4]));

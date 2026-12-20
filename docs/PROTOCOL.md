@@ -274,6 +274,44 @@ use 0 for "not enabled". Bytes 16–17 are minutes left on a timed temporary hol
 mode. The CTK leaves bytes 16–27 (hold time, requested demands, date) at 0, and its seconds byte (14)
 is always 0: its clock has whole-minute resolution.
 
+**Setpoint bytes 6 and 9 are not the setpoint in use (CTK, 2026-12-19, needs more testing).** The
+spec calls byte 6 the working setpoint and byte 9 the heat setpoint. On the tested CTK, in Heat
+mode on a schedule with no hold, both read the **lower of the current and the next period's heat
+setpoint**, while the thermostat holds the current one (and the Honeywell cloud reports it):
+
+| Weekday period (heat) | Next period | Bytes 6 / 9 |
+|---|---|---|
+| Wake 06:00, 68 | Leave 67 | 67 |
+| Leave 08:00, 67 | Return 68 | 67 |
+| Return 16:00, 68 | Sleep 64 | 64 |
+| Sleep 20:45, 64 | Wake 68 | 64 |
+
+Weekend Wake 08:45, 68 (next Sleep 20:45, 65) read 65. Hold flags (byte 15) stayed 0. The one
+exception: right after the user edited the schedule (weekend Sleep 65 -> 66) and the bridge
+restarted, the bytes read the true 68 until the next period change (20:45 -> 66, correct), and then
+stayed 66 when Wake 68 began. Still to check: holds, Cool and Auto mode, the early warm-up.
+Setpoint writes (`01`, `06`) still work: a confirmed write changes the setpoint in use.
+
+The bridge names byte 9 "Next scheduled setpoint" (accurate only when the next period is cooler)
+and, as a test, works the setpoint out from the schedule itself:
+
+**Schedule (config reply `81`, DB ID tag 1, CmdRef Table 150).** A thermostat config reply is a
+list of DB ID blocks (tag, length, data; Generic spec §7.2): tag 0 (33 bytes) is the settings
+block, tag 1 (112 bytes) the schedule. Bytes 0-55 are the heat profile Mon..Sun, 56-111 the cool
+profile; each day has 4 periods (MOR/Wake, DAY/Leave, EVE/Return, NHT/Sleep) as a start byte
+(b6-b2 hour, b1-b0 minute) and a temperature byte (b6-b0 setpoint, b7 programmed fan). The bridge
+reads b1-b0 as quarter hours, skips entries with an hour > 23 or a setpoint outside 35-99 F, and
+takes the latest started period at the thermostat's clock (status bytes 11-13) as **Schedule heat
+setpoint** / **Schedule cool setpoint** / **Schedule period**. Unconfirmed on hardware: whether
+the CTK sends tag 1, the minute encoding, and how it marks the weekend's unused Leave/Return
+periods. Each config reply logs `THERMOSTAT CONFIG: ... DB ID tag/length` and, when the schedule
+changes, one `THERMOSTAT SCHEDULE` line per day with the raw bytes. The schedule is read at join
+and hourly, so an edit can take up to an hour to show; holds are not applied.
+
+**Filter time (tag 0 bytes 3-4).** `FF:FF` = not used, `0` = disabled. The tested CTK has a
+calendar-based filter reminder and (presumably) reports `FF:FF`; the **Filter timer** text
+sensor shows the state and raw bytes.
+
 ## Set Diagnostics (`05`): the fault on the thermostat's screen
 
 The equipment tells the thermostat about an active fault with message `05` (CmdRef §5.5):
