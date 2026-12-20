@@ -328,6 +328,16 @@ DB ID 0-31 and at most 4 bytes. What DMA could give if it works: the same MDI by
 messages, one byte at a time. If the CTK answers DMA from live memory while its status message
 goes stale (see the setpoint notes above), a DB 7 read would give the true working setpoint.
 
+**Second probe result (2026-12-20 15:51, c64927c): the CTK does not implement DMA.** Every reply
+is the 4-byte request payload with each byte XORed with `0x55`, whatever the MDI, DB ID or range:
+status DB 0 `02:00:00:00` -> `57:55:55:55`, DB 7 `02:00:07:00` -> `57:55:52:55`, DB 10+1
+`02:00:0A:01` -> `57:55:5F:54`, config DB 1 `01:00:01:00` -> `54:55:54:55`. The first probe's
+replies follow the same rule (`01:01:01:6F` -> `54:54:54:3A`), and so does the CTK's answer to the
+fan command 07 (`52:55:54:67` XOR 55 = `07:00:01:32`). So a reply that XORs back to the request is
+this thermostat's way of saying "message not supported", and carries no data. DMA gives nothing on
+this CTK. Of the documented reads it answers only Get Status, Get Configuration and the user menus.
+The bus stayed healthy (thermostat answered 116/116 polls).
+
 ## Set Diagnostics (`05`): the fault on the thermostat's screen
 
 The equipment tells the thermostat about an active fault with message `05` (CmdRef §5.5):
