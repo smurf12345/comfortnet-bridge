@@ -88,12 +88,26 @@ constexpr uint8_t FURNACE_TYPE = 0x02;  // indoor unit (gas furnace); its user m
 
 // One read-only request: thermostat config/status, or one user-menu level.
 struct Req {
-  uint8_t mt;      // 0x01 get config, 0x02 get status, 0x41 get user menu
+  uint8_t mt;      // 0x01 get config, 0x02 get status, 0x41 get user menu, 0x1D DMA read
   uint8_t target;  // node type the coordinator routes it to
-  uint8_t main;    // user menu only
-  uint8_t sub;     // user menu only
-  bool operator==(const Req &o) const { return mt == o.mt && target == o.target && main == o.main && sub == o.sub; }
+  uint8_t main;    // user menu: main menu; DMA read: MDI code (01 config, 02 status)
+  uint8_t sub;     // user menu: sub menu; DMA read: MDI packet ID
+  uint8_t start = 0;  // DMA read only: first DB ID (1 = first byte)
+  uint8_t range = 0;  // DMA read only: bytes after the first (0 = one byte)
+  bool operator==(const Req &o) const {
+    return mt == o.mt && target == o.target && main == o.main && sub == o.sub && start == o.start && range == o.range;
+  }
 };
+
+// Experimental DMA reads (CmdRef §5.15, API Table 32: payload MDI, packet ID, start DB ID,
+// range; reply 0x9D). Sent once per press of "Thermostat: DMA read probe", never on a
+// schedule. The CTK's Get Configuration reply holds only 9 bytes (no schedule, no filter
+// time), so this checks whether DMA can reach Table 150 directly. Thermostats are not
+// required to support DMA reads (HVAC profile §9.1.1 lists control commands only).
+constexpr Req REQ_DMA_STAT_STATUS = {0x1D, 0x01, 0x02, 0x00, 1, 30};    // control: the 31 status bytes
+constexpr Req REQ_DMA_STAT_CONFIG0 = {0x1D, 0x01, 0x01, 0x00, 1, 32};   // Table 150 tag 0 (33 bytes)
+constexpr Req REQ_DMA_STAT_SCHEDULE = {0x1D, 0x01, 0x01, 0x01, 1, 111}; // Table 150 tag 1 (112 bytes)
+constexpr Req DMA_PROBE_REQUESTS[] = {REQ_DMA_STAT_STATUS, REQ_DMA_STAT_CONFIG0, REQ_DMA_STAT_SCHEDULE};
 constexpr Req REQ_STAT_CONFIG = {0x01, STAT_TYPE, 0, 0};     // display scale
 constexpr Req REQ_STAT_STATUS = {0x02, STAT_TYPE, 0, 0};     // room temp + RH, setpoints, mode, fan, clock
 // Furnace's own MDIs (CmdRef §7.3.2 Table 153 / §7.4.2 Table 161). The CTK thermostat
@@ -170,7 +184,7 @@ inline uint16_t build(Out &o, uint8_t dst, uint8_t src, uint8_t subnet, uint8_t 
 }
 
 inline bool is_request(const Out &o) {
-  return o.d[8] == 0x20 && (o.d[7] == 0x01 || o.d[7] == 0x02 || o.d[7] == 0x07 || o.d[7] == 0x41);
+  return o.d[8] == 0x20 && (o.d[7] == 0x01 || o.d[7] == 0x02 || o.d[7] == 0x07 || o.d[7] == 0x41 || o.d[7] == 0x1D);
 }
 
 // Outgoing allow-list. ACKs (class A0) are always allowed. Data frames are
@@ -222,6 +236,11 @@ inline bool allowed_out(const Out &o, bool controls_enabled = false) {
              o.d[10] == 0x01 && o.d[11] <= 0x0A && o.d[12] <= 0x0A &&
              o.d[13] == 0x00 && o.d[14] == 0x00 && o.d[15] == 0xF0;
     }
+    case 0x1D:  // read-only DMA read of the thermostat's config or status MDI, routed by node type
+      return o.len == 16 && o.d[0] == COORD && o.d[1] != 0 && o.d[1] != THERMOSTAT_ADDR && o.d[2] != 0 &&
+             o.d[3] == 0x02 && o.d[4] == STAT_TYPE && o.d[5] == 0 && o.d[6] == NODE_TYPE && o.d[9] == 4 &&
+             (o.d[10] == 0x01 || o.d[10] == 0x02) && o.d[11] <= 0x01 && o.d[12] >= 1 &&
+             unsigned(o.d[12]) + o.d[13] <= 112;
     case 0x03: {  // thermostat setting, exactly as build_setting() makes it
       const uint8_t plen = setting_payload_len(o.d[10], o.d[12]);
       return controls_enabled && o.len == 12 + plen && o.d[0] == COORD && o.d[1] != 0 &&
@@ -355,6 +374,12 @@ class Node {
     fetch_all_menus_.store(true);
     return true;
   }
+  // One-shot experimental DMA reads of the thermostat (DMA_PROBE_REQUESTS).
+  bool request_dma_probe() {
+    if (!enabled.load() || state != State::ADDRESSED) return false;
+    dma_probe_.store(true);
+    return true;
+  }
 
   void begin(int64_t now) {
     new_session();
@@ -467,7 +492,7 @@ class Node {
         build(r, COORD, addr, subnet, f.d[3], f.d[4], f.d[5], 0xFD, 0x20, p, n, "sector echo");
         queue_reply(r);
         break;
-      case 0x81: case 0x82: case 0x87: case 0xC1:  // replies to our read-only requests
+      case 0x81: case 0x82: case 0x87: case 0xC1: case 0x9D:  // replies to our read-only requests
         if (req_pending_ && (mt & 0x7F) == req_mt_) {
           if (req_mt_ == 0x41) {
             if (mt != 0xC1 || n < 7 || p[0] != 0x01 ||
@@ -723,6 +748,7 @@ class Node {
   std::deque<Req> sched_, manual_;
   std::atomic<uint32_t> menu_mailbox_{0};   // 1<<24 | target<<16 | main<<8 | sub; 0 = empty
   std::atomic<bool> fetch_all_menus_{false};
+  std::atomic<bool> dma_probe_{false};
   bool prime_due_ = false;
   int64_t next_fast_us_ = 0, next_slow_us_ = 0, next_menu_us_ = 0;
   bool scale_assumption_warned_ = false;
@@ -778,6 +804,13 @@ class Node {
       for (const Req &q : manual_) dup |= q == r;
       if (!dup) manual_.push_back(r);
     }
+    if (dma_probe_.exchange(false)) {
+      for (const Req &r : DMA_PROBE_REQUESTS) {
+        bool dup = req_pending_ && cur_req_ == r;
+        for (const Req &q : manual_) dup |= q == r;
+        if (!dup) manual_.push_back(r);
+      }
+    }
     if (fetch_all_menus_.exchange(false)) {
       // 01 thermostat, 02 furnace/coordinator, 03 air handler, 05 heat pump.
       // Absent node types are routed away and simply time out; no write is sent.
@@ -803,6 +836,10 @@ class Node {
       req_user_menu_main_ = r.main;
       req_user_menu_sub_ = r.sub;
       req_user_menu_titles_expanded_ = false;
+    } else if (r.mt == 0x1D) {
+      const uint8_t payload[4] = {r.main, r.sub, r.start, r.range};
+      build(o, COORD, addr, subnet, 0x02, r.target, 0x00, 0x1D, 0x20, payload, sizeof(payload), "DMA read");
+      ev('I', "DMA read probe: MDI %02X packet %u, DB ID %u + %u", r.main, r.sub, r.start, r.range);
     } else {
       build(o, COORD, addr, subnet, 0x02, r.target, 0x00, r.mt, 0x20, nullptr, 0,
             r.mt == 0x01 ? "ask configuration" : r.mt == 0x02 ? "ask status" : "ask sensor data");
@@ -819,7 +856,8 @@ class Node {
     // A menu the unit may not have, or a furnace MDI read this coordinator may not
     // answer for a diagnostic device: move on. It neither counts towards a pause nor
     // clears the count of thermostat reads that went unanswered.
-    if (req_mt_ == 0x41 || req_target_ != STAT_TYPE) return;
+    // An experimental DMA read the thermostat may not support is treated the same way.
+    if (req_mt_ == 0x41 || req_mt_ == 0x1D || req_target_ != STAT_TYPE) return;
     if (++req_failures_ < cfg.max_request_failures) return;
     req_failures_ = 0; ++st.request_pauses;
     paused_until_us_ = now + cfg.backoff_us;
@@ -1297,6 +1335,7 @@ inline bool set_system_mode(uint8_t value) { return node().set_system_mode(value
 inline bool resume_schedule() { return node().resume_schedule(); }
 inline bool set_fan_mode(uint8_t value) { return node().set_fan_mode(value); }
 inline bool request_user_menus() { return node().request_user_menus(); }
+inline bool request_dma_probe() { return node().request_dma_probe(); }
 inline bool request_user_menu(uint8_t target_type, uint8_t main_menu, uint8_t sub_menu = 0) {
   return node().request_user_menu(target_type, main_menu, sub_menu);
 }

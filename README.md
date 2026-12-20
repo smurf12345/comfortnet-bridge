@@ -78,6 +78,10 @@ setpoint command** (numbers), **Thermostat: system mode command** (select) and *
 schedule** (button). There is also a **Thermostat: fan mode command** select (Auto / On), which may or
 may not work: the CTK thermostat we tested refused it.
 
+**Thermostat: DMA read probe** (diagnostic button, experimental, read-only) sends three one-shot
+DMA reads to the thermostat to check whether it will hand over its schedule and filter time that
+way, and logs the replies. See docs/PROTOCOL.md.
+
 ### Sensors
 
 **Thermostat**
@@ -88,10 +92,8 @@ may not work: the CTK thermostat we tested refused it.
   not the setpoint in use now: on a schedule it reads the lower of the current and the next
   period's heat setpoint. This is still being tested and validated. The climate entity's
   target temperature comes from the same value.
-- Schedule heat setpoint, Schedule cool setpoint, Schedule period (testing): worked out from the
-  thermostat's own schedule (read at join and hourly) at the thermostat's clock. Holds are not
-  applied.
-- Filter timer (diagnostic): "not used", "disabled" or hours, with the raw bytes
+- Filter timer (diagnostic): "not used", "disabled" or hours, with the raw bytes, or "not reported
+  by thermostat" (the tested CTK's config reply has no filter time)
 - Thermostat operating state (off, cool, auto (cooling), heat, auto (heating), backup heat)
 - Thermostat hold, Temporary hold remaining (min), Thermostat away
 - Thermostat call, Thermostat heat cool demand, Thermostat humidify demand, Thermostat dehumidify demand

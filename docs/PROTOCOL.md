@@ -292,25 +292,28 @@ restarted, the bytes read the true 68 until the next period change (20:45 -> 66,
 stayed 66 when Wake 68 began. Still to check: holds, Cool and Auto mode, the early warm-up.
 Setpoint writes (`01`, `06`) still work: a confirmed write changes the setpoint in use.
 
-The bridge names byte 9 "Next scheduled setpoint" (accurate only when the next period is cooler)
-and, as a test, works the setpoint out from the schedule itself:
+The bridge names byte 9 "Next scheduled setpoint" (accurate only when the next period is cooler).
 
-**Schedule (config reply `81`, DB ID tag 1, CmdRef Table 150).** A thermostat config reply is a
-list of DB ID blocks (tag, length, data; Generic spec §7.2): tag 0 (33 bytes) is the settings
-block, tag 1 (112 bytes) the schedule. Bytes 0-55 are the heat profile Mon..Sun, 56-111 the cool
-profile; each day has 4 periods (MOR/Wake, DAY/Leave, EVE/Return, NHT/Sleep) as a start byte
-(b6-b2 hour, b1-b0 minute) and a temperature byte (b6-b0 setpoint, b7 programmed fan). The bridge
-reads b1-b0 as quarter hours, skips entries with an hour > 23 or a setpoint outside 35-99 F, and
-takes the latest started period at the thermostat's clock (status bytes 11-13) as **Schedule heat
-setpoint** / **Schedule cool setpoint** / **Schedule period**. Unconfirmed on hardware: whether
-the CTK sends tag 1, the minute encoding, and how it marks the weekend's unused Leave/Return
-periods. Each config reply logs `THERMOSTAT CONFIG: ... DB ID tag/length` and, when the schedule
-changes, one `THERMOSTAT SCHEDULE` line per day with the raw bytes. The schedule is read at join
-and hourly, so an edit can take up to an hour to show; holds are not applied.
+**Thermostat config reply (`81`): only 9 data bytes on the CTK.** Captured 2026-12-20:
+`FF:01:02:02:01:00:01:81:20:0B` + `00:09:F2:21:5A:00:46:01:06:D0:07`. A config reply is a list of
+DB ID blocks (tag, length, data; Generic spec §7.2), and this one holds a single tag-0 block of 9
+bytes. That is not the Table 150 layout (33 bytes for tag 0, 112 more for the tag-1 schedule); it
+looks like the furnace's own config layout (the furnace answers `00:09:FF:F1:56:03:78:01:0C:98:08`,
+where `78` = 120 kBTU and `98 08` = 2200 CFM, little endian; the CTK's `D0 07` would be 2000). So
+the CTK reports no schedule, no filter time and no display-scale flag this way: the bridge's
+display scale has always read "unknown", and **Filter timer** shows "not reported by thermostat".
+This CTK's filter reminder is calendar based and stays on the thermostat.
 
-**Filter time (tag 0 bytes 3-4).** `FF:FF` = not used, `0` = disabled. The tested CTK has a
-calendar-based filter reminder and (presumably) reports `FF:FF`; the **Filter timer** text
-sensor shows the state and raw bytes.
+**Experiment: DMA read (`1D`, reply `9D`; CmdRef §5.15, API Tables 32-34).** Payload: MDI code
+(01 config, 02 status, 07 sensor, 0E identification), MDI packet ID, start DB ID (1 = first byte),
+range (bytes after the first; 0 = one byte). The packet ID is taken to be the Table 150 DB ID tag,
+so packet 1 would be the schedule. Thermostats are not required to support it (HVAC profile §9.1.1
+lists control commands only). The **Thermostat: DMA read probe** button sends three one-shot reads
+to the thermostat (status DB 1+30 as a control, config packet 0 DB 1+32, config packet 1 DB 1+111),
+logs each reply raw as `DMA READ REPLY`, and decodes a schedule reply into `THERMOSTAT SCHEDULE` log
+lines (heat Mon..Sun then cool, 4 periods a day, start byte b6-b2 hour / b1-b0 minute read as quarter
+hours, temperature byte b6-b0). A failed DMA read does not count towards the read pause. Not yet
+tried on hardware.
 
 ## Set Diagnostics (`05`): the fault on the thermostat's screen
 

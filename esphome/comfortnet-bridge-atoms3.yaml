@@ -666,6 +666,17 @@ button:
     icon: mdi:clipboard-text-outline
     on_press:
       - lambda: ctd::summary();
+  # EXPERIMENTAL, read-only: three one-shot DMA reads (0x1D) of the thermostat: its status
+  # (control), configuration packet 0 (filter time) and packet 1 (schedule). Replies are
+  # logged as "DMA READ REPLY"; a schedule reply also logs "THERMOSTAT SCHEDULE" lines.
+  # Needs the join switch ON. The thermostat may not support DMA reads at all.
+  - platform: template
+    name: "Thermostat: DMA read probe"
+    icon: mdi:memory
+    entity_category: diagnostic
+    on_press:
+      - lambda: |-
+          if (!ctd::request_dma_probe()) ESP_LOGW("diag", "DMA read probe: the bus node is not joined");
   - platform: template
     name: "Log marker"
     icon: mdi:map-marker
@@ -1141,40 +1152,6 @@ sensor:
                                          int64_t(ctd::node().request_every_s.load()) * 1000000);
       if (std::isnan(v)) return {};
       return v;
-  # Setpoints worked out from the thermostat's own schedule (config DB ID tag 1, read at
-  # join and hourly) at the thermostat's own clock (status bytes 11-13). Added because the
-  # status setpoint bytes did not follow the active period on the tested CTK. TESTING: a
-  # hold, or a schedule edit made within the last hour, is not reflected yet.
-  - platform: template
-    name: "Schedule heat setpoint"
-    icon: mdi:calendar-clock
-    unit_of_measurement: "°F"
-    device_class: temperature
-    state_class: measurement
-    accuracy_decimals: 0
-    filters: *only_changed_numeric
-    update_interval: 30s
-    lambda: |-
-      auto &m = cn::monitor();
-      float v = m.stat_value(m.sched_setpoint(0), esp_timer_get_time(), ctd::node().requests_enabled.load(),
-                             int64_t(ctd::node().request_every_s.load()) * 1000000);
-      if (std::isnan(v)) return {};
-      return v;
-  - platform: template
-    name: "Schedule cool setpoint"
-    icon: mdi:calendar-clock
-    unit_of_measurement: "°F"
-    device_class: temperature
-    state_class: measurement
-    accuracy_decimals: 0
-    filters: *only_changed_numeric
-    update_interval: 30s
-    lambda: |-
-      auto &m = cn::monitor();
-      float v = m.stat_value(m.sched_setpoint(1), esp_timer_get_time(), ctd::node().requests_enabled.load(),
-                             int64_t(ctd::node().request_every_s.load()) * 1000000);
-      if (std::isnan(v)) return {};
-      return v;
   # Status MDI byte 4 (CmdRef Table 160); 0 = not enabled (unknown). Read-only: ClimateTalk
   # documents no command to change a humidity setpoint (docs/PROTOCOL.md).
   - platform: template
@@ -1491,24 +1468,9 @@ text_sensor:
       const std::string s = m.stat_clock_time();
       if (s.empty()) return {};
       return s;
-  # The schedule period in effect at the thermostat's clock, e.g. "Sun Wake 08:45 heat 68
-  # cool 73". TESTING, see "Schedule heat setpoint".
-  - platform: template
-    name: "Schedule period"
-    icon: mdi:calendar-clock
-    filters: *only_changed_text
-    update_interval: 30s
-    lambda: |-
-      auto &m = cn::monitor();
-      if (std::isnan(m.stat_value(0, esp_timer_get_time(), ctd::node().requests_enabled.load(),
-                                  int64_t(ctd::node().request_every_s.load()) * 1000000)))
-        return {};
-      const std::string s = m.sched_period_text();
-      if (s.empty()) return {};
-      return s;
-  # Config bytes 3-4 as text: "not used" (FF:FF, e.g. a calendar-based filter reminder),
-  # "disabled" (0) or hours, with the raw bytes. The numeric "Filter time" sensor is unknown
-  # in the first two cases.
+  # Config bytes 3-4 as text: "not used" (FF:FF), "disabled" (0) or hours, with the raw
+  # bytes; or "not reported by thermostat" when its config reply is too short to hold them
+  # (the tested CTK sends 9 data bytes; its filter reminder is calendar based).
   - platform: template
     name: "Filter timer"
     icon: mdi:air-filter

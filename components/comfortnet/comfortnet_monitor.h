@@ -315,10 +315,21 @@ class Monitor {
   // The same two bytes in wire order, for the "Filter timer" text sensor.
   uint8_t stat_filter_b0 = 0, stat_filter_b1 = 0;
 
-  // "not used (raw FF:FF)", "disabled (raw 00:00)", "720 h (raw D0:02)", or "" before the
-  // first config reply. A thermostat with a calendar-based filter reminder reports FF:FF.
+  // Any thermostat config reply, decodable or not: its payload length and when it came.
+  uint8_t stat_config_plen = 0;
+  int64_t stat_config_seen_us = 0;
+
+  // "not used (raw FF:FF)", "disabled (raw 00:00)", "720 h (raw D0:02)", "not reported by
+  // thermostat (config reply 11 bytes)", or "" before the first config reply. The tested CTK
+  // sends an 11-byte config reply (9 data bytes, not the Table 150 layout), so it has no
+  // filter time; its filter reminder is calendar based and stays on the thermostat.
   std::string stat_filter_text() const {
-    if (!stat_config_us) return "";
+    if (!stat_config_us) {
+      if (!stat_config_seen_us) return "";
+      char s[64];
+      snprintf(s, sizeof(s), "not reported by thermostat (config reply %u bytes)", unsigned(stat_config_plen));
+      return s;
+    }
     const uint16_t v = uint16_t(stat_filter_b0 | (uint16_t(stat_filter_b1) << 8));
     char s[48];
     if (v == 0xFFFF) snprintf(s, sizeof(s), "not used (raw %02X:%02X)", stat_filter_b0, stat_filter_b1);
@@ -332,8 +343,9 @@ class Monitor {
   // (MOR/Wake, DAY/Leave, EVE/Return, NHT/Sleep) as a start-time byte (b6-b2 hour, b1-b0
   // minute, read here as quarter hours) and a temperature byte (b6-b0 setpoint, b7 fan).
   // Added because the status setpoint bytes 6/9 did not track the active period on the
-  // tested CTK (docs/PROTOCOL.md). UNVALIDATED: the quarter-hour minutes and how unused
-  // periods are marked are guesses; every config reply logs the raw block to check.
+  // tested CTK (docs/PROTOCOL.md). That CTK's Get Configuration reply has no tag 1, so the
+  // only source tried now is the experimental DMA read probe (decode_dma_reply). UNVALIDATED:
+  // the quarter-hour minutes and how unused periods are marked are guesses.
   uint8_t stat_sched[112] = {};
   uint8_t stat_sched_len = 0;       // bytes received: 56 = heat only, 112 = heat + cool
   int64_t stat_sched_us = 0;
@@ -780,7 +792,10 @@ class Monitor {
     if (mt == 0xC1) decode_user_menu(nt, p, plen);
     if (mt == 0x8E) decode_ident(src, nt, p, plen);
     if (mt == 0x86) decode_diagnostics(src, p, plen);
-    if (mt == 0x1D && plen >= 4) { dma_mdi_ = p[0]; dma_start_ = p[2]; }  // remembered for the 0x1E reply
+    if (mt == 0x1D && plen >= 4) {  // remembered for the 0x1E (lore) and 0x9D (spec) replies
+      dma_mdi_ = p[0]; dma_start_ = p[2]; dma_pkt_ = p[1]; dma_range_ = p[3];
+    }
+    if (mt == 0x9D) decode_dma_reply(src, dst, p, plen);
     if (mt == 0x1E) decode_motor(p, plen);
     // Control, outdoor temperature and status are logged decoded above; raw-track everything else.
     const bool decoded = (mt & 0x7F) == 0x03 || mt == 0x05 || mt == 0xC1 || (mt == 0x87 && (nt == 0x02 || nt == 0x05)) ||
@@ -1430,6 +1445,8 @@ class Monitor {
   // data, repeated) and keeps the schedule (tag 1). Logs the tag list, and the decoded heat
   // schedule plus the raw block whenever it changes.
   void decode_stat_config_tags_(const uint8_t *p, uint8_t plen) {
+    stat_config_plen = plen;
+    stat_config_seen_us = last_frame_us;
     std::string tags;
     size_t i = 0;
     while (i + 2 <= plen) {
@@ -1634,6 +1651,34 @@ class Monitor {
   bool defrost_hp_ = false, indoor_fault_logged_ = false, hp_fault_logged_ = false;
   uint16_t status_mismatch_warned_ = 0;  // (node type << 8 | length) last warned about
   uint8_t dma_mdi_ = 0, dma_start_ = 0;  // last 0x1D request, for decoding 0x1E replies
+  uint8_t dma_pkt_ = 0, dma_range_ = 0;
+
+  // DMA read reply (0x9D, API Table 34: "as defined by profile specification"). The reply
+  // layout is unknown, so it is always logged raw. A reply to the schedule read (config
+  // MDI, packet 1) carrying at least the requested bytes is fed to the schedule decoder,
+  // taking the LAST range+1 bytes in case the reply starts with an echo of the request.
+  void decode_dma_reply(uint8_t src, uint8_t dst, const uint8_t *p, uint8_t plen) {
+    char hx[3 * 120];
+    to_hex(p, plen, hx, sizeof(hx));
+    ESP_LOGI(TAG, "[%s] %sDMA READ REPLY to MDI %02X packet %u DB ID %u + %u: %u bytes: %s", wall.c_str(),
+             route(src, dst).c_str(), dma_mdi_, dma_pkt_, dma_start_, dma_range_, unsigned(plen), hx);
+    const unsigned want = unsigned(dma_range_) + 1;
+    if (dma_mdi_ == 0x01 && dma_pkt_ == 0x01 && dma_start_ == 1 && want >= 56 && plen >= want) {
+      const uint8_t *d = p + (plen - want);
+      const uint8_t n = uint8_t(want > 112 ? 112 : want);
+      const bool changed = n != stat_sched_len || !std::equal(d, d + n, stat_sched);
+      std::copy(d, d + n, stat_sched);
+      stat_sched_len = n;
+      stat_sched_us = last_frame_us;
+      ESP_LOGI(TAG, "[%s] DMA READ: schedule taken from reply bytes %u..%u", wall.c_str(), unsigned(plen - want),
+               unsigned(plen - 1));
+      if (changed) log_schedule_();
+    }
+    if (dma_mdi_ == 0x01 && dma_pkt_ == 0x00 && dma_start_ == 1 && want >= 5 && plen >= want) {
+      const uint8_t *d = p + (plen - want);
+      ESP_LOGI(TAG, "[%s] DMA READ: config bytes[3..4] (filter time) = %02X:%02X", wall.c_str(), d[3], d[4]);
+    }
+  }
   void track_change(uint8_t src, uint8_t dst, uint8_t nt, uint8_t mt, const uint8_t *p, uint8_t plen) {
     if (mt == 0xFD && plen == 0) return;
     // nt (header byte 6) = type of the node that originated the data, so data
