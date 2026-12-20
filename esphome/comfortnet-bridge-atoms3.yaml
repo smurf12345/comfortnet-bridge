@@ -666,18 +666,6 @@ button:
     icon: mdi:clipboard-text-outline
     on_press:
       - lambda: ctd::summary();
-  # EXPERIMENTAL, read-only: seven one-shot, 1-2 byte DMA reads (0x1D) of the thermostat:
-  # status DB IDs 1, 0, 7 (working setpoint) and 10-11 (heat/cool setpoint), then config,
-  # identification and sensor DB ID 1. Replies are logged as "DMA READ REPLY"; status
-  # replies are compared with the last Get Status ("DMA READ: Get Status has ...").
-  # Needs the join switch ON. The thermostat may not support DMA reads at all.
-  - platform: template
-    name: "Thermostat: DMA read probe"
-    icon: mdi:memory
-    entity_category: diagnostic
-    on_press:
-      - lambda: |-
-          if (!ctd::request_dma_probe()) ESP_LOGW("diag", "DMA read probe: the bus node is not joined");
   - platform: template
     name: "Log marker"
     icon: mdi:map-marker

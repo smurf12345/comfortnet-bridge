@@ -338,6 +338,10 @@ this thermostat's way of saying "message not supported", and carries no data. DM
 this CTK. Of the documented reads it answers only Get Status, Get Configuration and the user menus.
 The bus stayed healthy (thermostat answered 116/116 polls).
 
+The probe button and the bridge's DMA sending code (and its `1D` allow-list entry) were removed
+afterwards; the bridge no longer sends DMA reads. The monitor still logs any `9D` reply it
+overhears from other nodes as `DMA READ REPLY`.
+
 ## Set Diagnostics (`05`): the fault on the thermostat's screen
 
 The equipment tells the thermostat about an active fault with message `05` (CmdRef §5.5):
