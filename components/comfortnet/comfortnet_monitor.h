@@ -276,6 +276,11 @@ class Monitor {
   // Indoor unit Diagnostics menu (main 2, sub 0): stored fault codes, compacted to
   // "1: B4 MOTOR TRIPS; 2: B6 MOTOR VOLTS; ..." (or "none") to fit a HA text sensor.
   std::string indoor_diag_faults;
+  // The furnace keeps no fault times, only this newest-first list. When a later read of the
+  // list differs from the previous one (a new fault shifted in at slot 1) the counter goes up
+  // and indoor_diag_newest holds the new slot-1 text. The firmware stamps the time of day.
+  uint32_t indoor_diag_new_count = 0;
+  std::string indoor_diag_newest;
   std::string stat_ident;               // combined thermostat identification from 0x8E
   std::string stat_model_number, stat_serial_number;
   // Furnace configuration (0x81, CmdRef Table 153). Stage counts are 0-4, 15 = modulating,
@@ -1238,7 +1243,14 @@ class Monitor {
     // the "DIAG" title / FAULT lines confirm it is the indoor unit's menu.
     if ((nt == 0x01 || nt == 0x02) && p[1] == 0x02 && p[2] == 0x00 && offset == 0 &&
         (text.compare(0, 4, "DIAG") == 0 || text.find("[auto]FAULT") != std::string::npos)) {
-      indoor_diag_faults = user_menu_faults(text);
+      const std::string faults = user_menu_faults(text);
+      if (!indoor_diag_faults.empty() && faults != "none" && faults != indoor_diag_faults) {
+        ++indoor_diag_new_count;  // not the first read, so the list really changed
+        const size_t semi = faults.find(';');
+        indoor_diag_newest = faults.substr(0, semi);
+        ESP_LOGW(TAG, "[%s] %sNEW STORED FAULT: %s", wall.c_str(), from_.c_str(), faults.c_str());
+      }
+      indoor_diag_faults = faults;
     }
     // Like identification, the reply may be stamped 01 or 02; the CONFIG title or its
     // fields confirm it is the indoor unit's menu.

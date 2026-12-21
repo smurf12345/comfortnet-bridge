@@ -151,6 +151,16 @@ time:
 # NOTE: no "uart:" block. The node owns the UART directly so it can timestamp
 # each byte and answer on time. Do not add a uart: block on GPIO5/GPIO6.
 
+# Furnace stores fault codes without times; we stamp the time a new one is first seen.
+globals:
+  - id: last_new_fault_epoch
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+  - id: last_new_fault_count
+    type: uint32_t
+    initial_value: '0'
+
 interval:
   - interval: 20ms
     then:
@@ -681,6 +691,22 @@ button:
 
 # Keep periodic template polling for Home Assistant, but publish only state changes.
 sensor:
+  # Time (within ~5 min) a new fault first showed in the furnace's stored list.
+  - platform: template
+    name: "Last new stored fault time"
+    device_class: timestamp
+    entity_category: diagnostic
+    icon: mdi:clock-alert-outline
+    update_interval: 5s
+    lambda: |-
+      const uint32_t n = cn::monitor().indoor_diag_new_count;
+      if (n != id(last_new_fault_count)) {
+        id(last_new_fault_count) = n;
+        const auto t = id(ha_time).now();
+        if (t.is_valid()) id(last_new_fault_epoch) = t.timestamp;
+      }
+      if (id(last_new_fault_epoch) == 0) return {};
+      return id(last_new_fault_epoch);
   # Our own bus node (all "unknown" while the join switch is OFF).
   - platform: template
     name: "Bus node address"
@@ -1368,6 +1394,17 @@ text_sensor:
     lambda: |-
       // Parsed from Menu > ComfortNet User Menu > Indoor Unit > Diagnostics (main 2, sub 0).
       const auto &s = cn::monitor().indoor_diag_faults;
+      if (s.empty()) return {};
+      return s;
+  # Code shown in slot 1 when the last new fault shifted in.
+  - platform: template
+    name: "Last new stored fault"
+    entity_category: diagnostic
+    icon: mdi:alert-circle-outline
+    filters: *only_changed_text
+    update_interval: 5s
+    lambda: |-
+      const auto &s = cn::monitor().indoor_diag_newest;
       if (s.empty()) return {};
       return s;
   - platform: template

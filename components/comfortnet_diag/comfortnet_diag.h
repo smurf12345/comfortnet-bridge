@@ -118,11 +118,12 @@ constexpr Req PRIME_REQUESTS[] = {REQ_STAT_CONFIG, REQ_STAT_STATUS, REQ_FURNACE_
 // REQ_FURNACE_STATUS is skipped when the thermostat's own read is fresh (see tick()).
 constexpr Req FAST_REQUESTS[] = {REQ_STAT_STATUS, REQ_FURNACE_STATUS};
 // Every Config::menu_every_us: the indoor Status Menu only adds its mode text
-// ("50% HEAT"); its CFM is the same number furnace status already gives.
-constexpr Req MENU_REQUESTS[] = {REQ_MENU_STATUS};
+// ("50% HEAT"); its CFM is the same number furnace status already gives. The fault list
+// is read here too, so a new stored fault is noticed (and timestamped) within 5 minutes.
+constexpr Req MENU_REQUESTS[] = {REQ_MENU_STATUS, REQ_MENU_DIAG};
 // Every Config::slow_every_us: things that change rarely. Identification, set-up and
 // Non-CT AC values only change when someone edits them, so they are read at priming only.
-constexpr Req SLOW_REQUESTS[] = {REQ_STAT_CONFIG, REQ_FURNACE_CONFIG, REQ_MENU_DIAG, REQ_MENU_CONFIG};
+constexpr Req SLOW_REQUESTS[] = {REQ_STAT_CONFIG, REQ_FURNACE_CONFIG, REQ_MENU_CONFIG};
 
 struct Config {
   int64_t reply_delay_us = 105 * MS;      // after the last byte of the frame we answer
